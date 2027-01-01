@@ -58,7 +58,8 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 .draft label{margin-left:14px;font-weight:800;display:inline-block}
 .cand{display:grid;grid-template-columns:28px 120px minmax(0,1fr);gap:8px;margin:6px 0;align-items:start}
 .cand .tag{font-size:13px;font-weight:800;border-radius:6px;padding:2px 6px;background:#eef1f8;text-align:center}
-.cand pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-family:inherit}.past{color:#b3261e;font-weight:800;font-size:14px}
+.cand pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-family:inherit}.row2{display:flex;gap:8px;flex-wrap:wrap}.found{margin:6px 0;padding:8px 10px;border:2px solid #d5d9e6;border-radius:10px;background:#fff}.found pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;font-family:inherit}mark{background:#ffe566;font-weight:800}
+.past{color:#b3261e;font-weight:800;font-size:14px}
 .howto{padding:10px 14px;border-radius:10px;background:#fff7d6;border:2px solid #d59a00;font-weight:800}
 .sec{margin:18px 0 6px;padding:6px 12px;border-radius:8px;background:var(--navy);color:#fff;font-size:19px}
 .grp{margin:12px 0 4px;font-weight:800;color:var(--navy)}
@@ -83,6 +84,15 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <div class="draft"><b>하던 작업 이어서 하기</b> <label>중간 저장 파일 고르기 <input type="file" id="resume" accept=".json"></label>
   <div id="rmsg" class="small">처음 만드는 중이면 이 칸은 비워 두세요.</div></div>
 <p id="info"></p>
+</section>
+
+<section class="card">
+<h2>🔍 찾기</h2>
+<p class="row2"><input type="text" id="q" placeholder="예: 3월 둘째주 광고 / 홍길동 / 2026년 10월 헌금" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px"><button type="button" id="qgo">찾기</button></p>
+<p><button type="button" id="qdir">주보 폴더 지정해서 읽기</button> <button type="button" id="qother" class="hidden">다른 폴더</button> <label>또는 주보 파일 고르기 <input type="file" id="qfiles" accept=".hwp,.hwpx" multiple></label></p>
+<p class="small" id="qmsg">지난 광고는 바로 찾을 수 있습니다. 이름·헌금까지 찾으려면 주보를 읽어 주세요. 읽은 내용은 저장하지 않고, 창을 닫으면 사라집니다.</p>
+<p><label><input type="checkbox" id="qsort"> 헌금 명단 이름을 가나다순으로 보기</label> <span class="small">(주보에 적힌 순서와 견줄 때는 끄세요)</span></p>
+<div id="qout"></div>
 </section>
 
 <section class="card">
@@ -1015,6 +1025,140 @@ $("gsave").onclick=()=>drive(true);
 $("gload").onclick=()=>drive(false);
 $("logdel").onclick=()=>{if(confirm("기억한 광고를 모두 지울까요? 되돌릴 수 없습니다.")){localStorage.removeItem("adlog");showLog("지웠습니다.");showDraft();}};
 showLog();
+
+// ───────── 찾기 (읽은 내용은 창을 닫으면 사라짐. 저장하지 않음) ─────────
+let idx=null;
+const OFFER=/십일조|헌금|수입|번제|주정/;
+function blocksOf(parsed){
+  const fields=findFields(parsed.tables), blocks=[], used=[];
+  for(const f of fields){
+    const sq=f.label.replace(/\s/g,"");
+    const kind=secOf(f)||sq.startsWith("광고")?"광고":OFFER.test(sq)?"헌금":null;
+    if(!kind) continue;
+    used.push(f.old.replace(/\s/g,""));
+    const parts=kind==="광고"?(s=>[...s.head,...s.items])(splitItems(f.old)):[`${f.label}: ${f.old}`];
+    blocks.push({kind,label:f.label,lines:parts});
+  }
+  const rest=[];
+  for(const t of parsed.tables){
+    const rows=new Map();
+    for(const c of t.cells) for(const p of c.paras){
+      const x=p.text.replace(/\s/g,""); if(!x||x.length>5&&used.some(u=>u.includes(x))) continue;
+      (rows.get(c.row)||rows.set(c.row,[]).get(c.row)).push(p.text.trim());
+    }
+    for(const r of rows.values()) rest.push(r.join("   "));
+  }
+  blocks.push({kind:"주보",label:"주보 내용",lines:rest});
+  return {date:dateIn(dateField(fields)?.old||""),blocks};
+}
+async function readAll(list){
+  const got=new Map(); let failed=0;
+  for(const [i,{file,folder}] of list.entries()){
+    $("qmsg").textContent=`읽는 중… ${i+1}/${list.length}`; await new Promise(r=>setTimeout(r));
+    try{
+      const r=blocksOf(parseDoc(file,await file.arrayBuffer()));
+      const name=file.name.normalize("NFC"), key=folder+"|"+(r.date||name);
+      // 같은 날짜의 파일이 여럿이면 나중에 고친 것을 씀
+      if(!got.has(key)||got.get(key).at<file.lastModified) got.set(key,{...r,name,folder,at:file.lastModified});
+    }catch{failed++;}
+  }
+  idx=[...got.values()].sort((a,b)=>(b.date||"")<(a.date||"")?-1:1);
+  const d=idx.map(x=>x.date).filter(Boolean);
+  $("qmsg").textContent=`주보 ${idx.length}개를 읽었습니다`+(d.length?` (${d[d.length-1]} ~ ${d[0]})`:"")+(failed?`. 못 읽은 파일 ${failed}개`:"")+". 이제 이름·헌금·광고를 모두 찾을 수 있습니다.";
+  if($("q").value.trim()) search();
+}
+// 검색어에서 날짜·주차·종류를 알아냄. 남은 낱말은 모두 들어 있어야 함
+function parseQuery(q){
+  const out={}; let s=" "+q.normalize("NFC")+" ";
+  const take=(re,f)=>{const m=s.match(re); if(m){f(m); s=s.replace(m[0]," ");}};
+  take(/(20\d\d)\s*년?/,m=>out.y=+m[1]);
+  take(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/,m=>{out.m=+m[1];out.d=+m[2];});
+  take(/(\d{1,2})\s*\/\s*(\d{1,2})/,m=>{out.m=+m[1];out.d=+m[2];});
+  take(/(\d{1,2})\s*월/,m=>out.m=+m[1]);
+  take(/(첫|두|둘|세|셋|네|넷|다섯|[1-5])\s*(?:번\s*)?째?\s*주(?![일보정])/,m=>out.w={첫:1,두:2,둘:2,세:3,셋:3,네:4,넷:4,다섯:5}[m[1]]||+m[1]);
+  const words=s.split(/\s+/).filter(Boolean).filter(w=>!/^(명단|명부|찾기|찾아줘|찾아|보여줘|내용|주보)$/.test(w));
+  out.terms=[];
+  for(const w of words){
+    if(/^광고(를|만)?$/.test(w)) out.kind="광고";
+    else if(/^헌금(명단|내역)?(을|만)?$/.test(w)) out.kind="헌금";
+    else out.terms.push(w.replace(/\s/g,"").toLowerCase());
+  }
+  return out;
+}
+function marked(text,terms){
+  const pre=el("pre"); if(!terms.length){pre.textContent=text;return pre;}
+  const re=new RegExp("("+terms.map(t=>[...t].map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("\\s*")).join("|")+")","gi");
+  text.split(re).forEach((part,i)=>{if(part) pre.append(i%2?el("mark",{textContent:part}):part);});
+  return pre;
+}
+// 이름만 나열된 헌금 줄을 가나다순으로. 금액이 있거나 글자가 띄어져 있으면 그대로 둠
+function sortNames(line){
+  const i=line.indexOf(": "), names=line.slice(i+2).trim().split(/[\s,]+/);
+  if(i<0||/수입|지출|잔액|\d{3,}/.test(line)||names.some(n=>n.length<2)) return line;
+  return line.slice(0,i+2)+names.sort((a,b)=>a.localeCompare(b,"ko")).join(" ");
+}
+function search(){
+  const raw=$("q").value.trim(), out=$("qout"); out.replaceChildren(); if(!raw) return;
+  const q=parseQuery(raw);
+  let data=idx;
+  if(!data){
+    const by=new Map();
+    for(const e of loadLog()) (by.get(e.date)||by.set(e.date,{date:e.date,blocks:[]}).get(e.date)).blocks.push({kind:"광고",label:`${e.sec} 광고`,lines:[e.text]});
+    data=[...by.values()].sort((a,b)=>b.date<a.date?-1:1);
+  }
+  let count=0, total=0; const nodes=[];
+  for(const b of data){
+    if(q.y||q.m||q.d||q.w){
+      if(!b.date) continue;
+      const [y,m,d]=b.date.split("-").map(Number);
+      if(q.y&&y!==q.y||q.m&&m!==q.m||q.d&&d!==q.d||q.w&&Math.ceil(d/7)!==q.w) continue;
+    }
+    const hits=[];
+    for(const blk of b.blocks){
+      if(q.kind&&blk.kind!==q.kind) continue;
+      if(!q.terms.length&&blk.kind==="주보"&&!q.d&&!q.w) continue;
+      const lines=blk.lines.filter(l=>{const x=(blk.label+l).replace(/\s/g,"").toLowerCase(); return q.terms.every(t=>x.includes(t));});
+      if(lines.length) hits.push({label:blk.label,kind:blk.kind,lines});
+    }
+    if(!hits.length) continue;
+    total++; if(count>=60) continue; count++;
+    nodes.push(el("div",{className:"sec",textContent:(b.date?`${+b.date.slice(0,4)}년 ${+b.date.slice(5,7)}월 ${+b.date.slice(8)}일`:b.name)+(b.folder?`  · ${b.folder}`:"")}),
+      ...hits.map(h=>el("div",{className:"found"},el("b",{textContent:h.label}),...h.lines.map(l=>marked($("qsort").checked&&h.kind==="헌금"?sortNames(l):l,q.terms)))));
+  }
+  const note=!idx&&(q.kind!=="광고")?el("p",{className:"warn",textContent:"지금은 기억해 둔 광고에서만 찾았습니다. 이름·헌금까지 찾으려면 위에서 주보를 읽어 주세요."}):null;
+  out.append(el("p",null,el("b",{textContent:total?`주보 ${total}주에서 찾았습니다.`+(total>count?` 최근 ${count}주만 보여 줍니다. 년·월을 함께 적어 주세요.`:""):"찾은 것이 없습니다."})),...(note?[note]:[]),...nodes);
+}
+$("qgo").onclick=search; $("qsort").onchange=search;
+$("q").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing) search();};
+$("qfiles").onchange=e=>{const files=[...e.target.files];e.target.value="";if(files.length)readAll(files.map(file=>({file,folder:""})));};
+// 폴더 지정 (크롬·엣지): 폴더 위치만 기억하고 내용은 복사하지 않음
+const dirStore=(mode,f)=>new Promise((ok,no)=>{const r=indexedDB.open("jubo",1);r.onupgradeneeded=()=>r.result.createObjectStore("s");r.onerror=()=>no(r.error);r.onsuccess=()=>{const t=r.result.transaction("s",mode),q=f(t.objectStore("s"));t.oncomplete=()=>ok(q.result);t.onerror=()=>no(t.error);};});
+async function walk(dir,path,out){
+  for await (const h of dir.values()){
+    const name=h.name.normalize("NFC");
+    if(h.kind==="directory"){ if(!name.startsWith(".")&&name!=="개인자료") await walk(h,path?`${path}/${name}`:name,out); }
+    else if(/주보.*\.hwpx?$/i.test(name)&&!name.startsWith(".")) out.push({file:await h.getFile(),folder:path});
+  }
+  return out;
+}
+if(!window.showDirectoryPicker) $("qdir").classList.add("hidden");
+else{
+  let saved=null;
+  dirStore("readonly",s=>s.get("dir")).then(h=>{if(h){saved=h;$("qdir").textContent=`"${h.name.normalize("NFC")}" 폴더 읽기`;$("qother").classList.remove("hidden");}}).catch(()=>{});
+  const run=async pick=>{
+    try{
+      let h=saved;
+      if(pick||!h||(await h.requestPermission({mode:"read"}))!=="granted") h=await window.showDirectoryPicker();
+      saved=h; dirStore("readwrite",s=>s.put(h,"dir")).catch(()=>{});
+      $("qdir").textContent=`"${h.name.normalize("NFC")}" 폴더 읽기`; $("qother").classList.remove("hidden");
+      const list=await walk(h,"",[]);
+      if(!list.length){$("qmsg").textContent="그 폴더에서 주보(hwp, hwpx) 파일을 찾지 못했습니다.";return;}
+      await readAll(list);
+    }catch(err){if(err.name!=="AbortError")$("qmsg").textContent="폴더를 읽지 못했습니다. 파일 고르기를 써 주세요.";}
+  };
+  $("qdir").onclick=()=>run(false);
+  $("qother").onclick=()=>run(true);
+}
 
 // ───────── 중간 저장 ─────────
 const toB64=buf=>{const a=new Uint8Array(buf);let t="";for(let i=0;i<a.length;i+=0x8000)t+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(t);};
