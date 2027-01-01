@@ -74,6 +74,7 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 </head>
 <body>
 <header><h1>주보 만들기</h1><p>이 컴퓨터 안에서만 작동합니다. 올린 주보는 그대로 보관하지 않습니다(중간 저장 파일, 헌금 명단·금액을 비운 주보 틀은 예외). 원본은 바뀌지 않습니다. 구글 드라이브 단추를 누를 때만 내 자료 파일을 구글로 보냅니다.</p></header>
+<section class="card"><p style="margin:0"><b>어느 부서 주보인가요?</b> <span id="depts"></span></p><p class="small" style="margin:6px 0 0">부서마다 광고·헌금 명단·주보 틀을 <b>따로</b> 기억합니다. 주보를 넣기 전에 부서를 확인하세요.</p></section>
 
 <section class="card">
 <h2>① 지난주 주보 올리기</h2>
@@ -683,6 +684,12 @@ function findFields(tables){
 }
 
 // ───────── 화면 ─────────
+// 부서마다 따로 기억함. 장년부는 예전 이름 그대로 써서 기존 자료가 남음
+const DEPTS=["장년부","중고등부","청년부"];
+const DEPT=DEPTS.includes(localStorage.getItem("dept"))?localStorage.getItem("dept"):"장년부";
+const KEY=(n,d=DEPT)=>d==="장년부"?n:n+":"+d;
+// 파일 이름에 다른 부서가 적혀 있으면 섞이지 않게 막음
+const otherDept=name=>{const n=name.normalize("NFC"), d=/중고등/.test(n)?"중고등부":/청년/.test(n)?"청년부":/장년/.test(n)?"장년부":null; return d&&d!==DEPT?d:null;};
 const cfgKey=()=>"cfg9:"+doc.tables.map(t=>t.rows+"x"+t.cols).join(",");
 function saveCfg(){
   localStorage.setItem(cfgKey(),JSON.stringify({
@@ -792,7 +799,7 @@ async function open_(file,fromTpl){
       f.value=f.old; f.rename=undefined;
     }
     nameGroups();
-    $("info").textContent=`${file.name} · ${size} · 항목 ${doc.fields.filter(f=>f.on).length}개를 찾았습니다.`;
+    $("info").textContent=(otherDept(file.name)?`⚠️ ${otherDept(file.name)} 주보로 보입니다. 지금 고른 부서는 ${DEPT}라 자료로 기억하지 않습니다. 맨 위에서 부서를 바꿔 주세요. · `:"")+`${file.name} · ${size} · 항목 ${doc.fields.filter(f=>f.on).length}개를 찾았습니다.`;
     $("result").replaceChildren(); $("report").replaceChildren();
     showFields(); $("work").classList.remove("hidden"); doc.raw=buf; showDraft(); if(pending) loadPending(); if(!fromTpl) keepTemplate(file.name,buf);
   }catch(err){doc=null;$("info").textContent=err.message;$("info").className="warn";}
@@ -834,8 +841,8 @@ function showFields(){
 
 // ───────── 광고 기록 ─────────
 const NUM="①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
-const loadLog=()=>{try{return JSON.parse(localStorage.getItem("adlog")||"[]");}catch{return [];}};
-const saveLog=l=>localStorage.setItem("adlog",JSON.stringify(l));
+const loadLog=d=>{try{return JSON.parse(localStorage.getItem(KEY("adlog",d))||"[]");}catch{return [];}};
+const saveLog=(l,d)=>localStorage.setItem(KEY("adlog",d),JSON.stringify(l));
 const secOf=f=>f.long&&!f.grow&&/^광고 \(/.test(f.label)?f.label.match(/예배|모임|알림/)?.[0]:undefined;
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
@@ -864,7 +871,7 @@ function addToLog(log,date,fields,value){
   return {log:out.filter(e=>days(newest,e.date)<=761).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),skipped};
 }
 // 헌금 명단: 날짜·항목·이름만 기억 (금액은 저장하지 않음)
-const loadOffers=()=>{try{return JSON.parse(localStorage.getItem("offers")||"[]");}catch{return [];}};
+const loadOffers=d=>{try{return JSON.parse(localStorage.getItem(KEY("offers",d))||"[]");}catch{return [];}};
 function addOffers(date,fields,value){
   const add=[];
   for(const f of fields){
@@ -875,20 +882,21 @@ function addOffers(date,fields,value){
   }
   if(!add.length) return;
   const all=[...loadOffers().filter(e=>e.date!==date),...add], newest=all.reduce((a,e)=>e.date>a?e.date:a,"");
-  localStorage.setItem("offers",JSON.stringify(all.filter(e=>days(newest,e.date)<=761)));
+  localStorage.setItem(KEY("offers"),JSON.stringify(all.filter(e=>days(newest,e.date)<=761)));
 }
 // 주보 전체 내용 기억 (예배 순서·위원 등). 금액·연락처·주소·생년월일·계좌번호는 저장하지 않음
 const PRIVATE=/계좌|생년월일|\d{2}\s*년\s*생|(?<![\d-])\d{3,4}-\d{4}(?![\d-])|\d{2,6}\s?-\s?\d{2,7}\s?-\s?\d{2,8}|19\d\d\s*[.\-\/년]\s*\d{1,2}|(?<!\d)\d{2}\.\s?\d{1,2}\.\s?\d{1,2}(?!\d)|(?:특별시|광역시|[가-힣]+[시군구])\s+[가-힣\d]+(?:로|길|동|읍|면|리)\s*\d|\d+\s*번길|[가-힣\d](?:로|길)\s+\d+(?:-\d+)?(?![가-힣\d])|\d+\s*동\s*\d+\s*호/;
 const AMOUNT=/[₩\\]\s*\d[\d,]*|\d[\d,]*\s*(?:[십백천만억]\s*)*원(?![가-힣])|\d+,\d[\d,]*|\d{1,3}(?:,\d{3})+\s*원?|\d+\s*(?:[십백천만억]\s*)*원(?![가-힣])|\d{5,}/g;
 const scrub=line=>String(line).split(/\s{3,}/).filter(x=>!forbidden(x)&&!PRIVATE.test(x)).map(x=>x.replace(AMOUNT,"").trim()).filter(Boolean).join("   ");
-const loadPages=()=>{try{return JSON.parse(localStorage.getItem("pages")||"[]");}catch{return [];}};
-function savePages(all){
+const loadPages=d=>{try{return JSON.parse(localStorage.getItem(KEY("pages",d))||"[]");}catch{return [];}};
+function savePages(all,d){
   const newest=all.reduce((a,e)=>e.date>a?e.date:a,"");
-  try{localStorage.setItem("pages",JSON.stringify(all.filter(e=>days(newest,e.date)<=761)));return true;}catch{return false;}
+  try{localStorage.setItem(KEY("pages",d),JSON.stringify(all.filter(e=>days(newest,e.date)<=761)));return true;}catch{return false;}
 }
 function addPage(date,parsed){
-  const lines=blocksOf(parsed).blocks.find(b=>b.kind==="주보").lines.map(scrub).filter(Boolean);
-  return !lines.length||savePages([...loadPages().filter(e=>e.date!==date),{date,lines}]);
+  const blocks=blocksOf(parsed).blocks, clean=f=>blocks.filter(f).flatMap(b=>b.lines).map(scrub).filter(Boolean);
+  const lines=clean(b=>b.kind==="주보"), ads=clean(b=>b.kind==="광고"&&!b.logged);
+  return !lines.length&&!ads.length||savePages([...loadPages().filter(e=>e.date!==date),{date,lines,ads}]);
 }
 function showLog(msg){
   const log=loadLog(), dates=[...new Set(log.map(e=>e.date))];
@@ -900,14 +908,19 @@ function showLog(msg){
       el("span",{className:"tag",textContent:e.sec}),el("pre",{textContent:e.text}))))));
 }
 async function collect(files){
-  let log=loadLog(), done=0, skipped=0, full=false, last=null; const failed=[];
+  if(DEPT!=="장년부"){
+    const word=DEPT.replace("부",""), unnamed=files.filter(f=>!otherDept(f.name)&&!f.name.normalize("NFC").includes(word));
+    if(unnamed.length&&!confirm(`파일 이름에 '${word}'가 없는 주보가 ${unnamed.length}개 있습니다 (예: ${unnamed[0].name.normalize("NFC")}).\n${DEPT} 자료로 넣을까요? '취소'를 누르면 빼고 넣습니다.`)) files=files.filter(f=>!unnamed.includes(f));
+  }
+  const wrong=[]; let log=loadLog(), done=0, skipped=0, full=false, last=null; const failed=[];
   for(const [i,file] of files.entries()){
     $("logmsg").textContent=`읽는 중… ${i+1}/${files.length}`;
     await new Promise(r=>setTimeout(r));
     try{
+      if(otherDept(file.name)){wrong.push(file.name);continue;}
       const parsed=parseDoc(file,await file.arrayBuffer()), fields=findFields(parsed.tables);
       const date=dateIn(dateField(fields)?.old||"");
-      if(!date||!fields.some(secOf)) throw 0;
+      if(!date||DEPT==="장년부"&&!fields.some(secOf)) throw 0;
       addOffers(date,fields,f=>f.old);
       if(!addPage(date,parsed)) full=true;
       const size=parsed.size; if(!last?.[size]||last[size].date<=date) last={...last,[size]:{date,file}};
@@ -916,7 +929,7 @@ async function collect(files){
   }
   saveLog(log);
   for(const t of Object.values(last||{})){$("logmsg").textContent="주보 틀을 만드는 중…"; await keepTemplate(t.file.name,await t.file.arrayBuffer());}
-  showLog(`${done}개 주보를 읽었습니다.`+(full?" 저장 공간이 모자라 주보 내용 일부를 기억하지 못했습니다.":"")+(skipped?` 연락처로 보이는 광고 ${skipped}개는 저장하지 않았습니다.`:"")+(failed.length?` 못 읽은 파일: ${failed.join(", ")}.`:""));
+  showLog(`${DEPT} 자료로 ${done}개 주보를 읽었습니다.`+(wrong.length?` 다른 부서 주보 ${wrong.length}개는 넣지 않았습니다(맨 위에서 부서를 바꿔 넣으세요).`:"")+(full?" 저장 공간이 모자라 주보 내용 일부를 기억하지 못했습니다.":"")+(skipped?` 연락처로 보이는 광고 ${skipped}개는 저장하지 않았습니다.`:"")+(failed.length?` 못 읽은 파일: ${failed.join(", ")}.`:""));
   showDraft();
 }
 
@@ -1002,27 +1015,38 @@ function showDraft(){
 $("target").onchange=()=>showDraft();
 $("past").onchange=e=>{const files=[...e.target.files];e.target.value="";if(files.length)collect(files);};
 const cfgKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith("cfg9:"));
-const dataJson=()=>JSON.stringify({kind:"주보 광고 기록",entries:loadLog(),offers:loadOffers(),pages:loadPages(),templates:Object.entries(tpls).map(([size,t])=>({size,name:t.name,date:t.date,data:toB64(t.data)})),couples:localStorage.getItem("couples")||"",settings:Object.fromEntries(cfgKeys().map(k=>[k,localStorage.getItem(k)]))});
-$("logsave").onclick=()=>save(new Blob([dataJson()],{type:"application/json"}),`주보 내 자료 ${iso(new Date())}.json`);
+const deptData=d=>({entries:loadLog(d),offers:loadOffers(d),pages:loadPages(d),couples:localStorage.getItem(KEY("couples",d))||"",
+  templates:Object.entries((d===DEPT?tpls:allTpls[d])||{}).map(([size,t])=>({size,name:t.name,date:t.date,data:toB64(t.data)}))});
+const hasData=x=>!!(x&&(x.entries?.length||x.offers?.length||x.pages?.length||x.couples||x.templates?.length));
+// 장년부는 예전 형식 그대로, 다른 부서는 depts 아래에
+const dataJson=()=>JSON.stringify({kind:"주보 광고 기록",...deptData("장년부"),depts:Object.fromEntries(DEPTS.slice(1).map(d=>[d,deptData(d)]).filter(([,x])=>hasData(x))),settings:Object.fromEntries(cfgKeys().map(k=>[k,localStorage.getItem(k)]))});
+const deptsHere=()=>DEPTS.filter(d=>hasData(deptData(d)));
+function mergeDept(d,src){
+  const got=[], day=/^20\d\d-\d\d-\d\d$/;
+  const have=loadLog(d), id=x=>x.date+x.sec+x.text, ids=new Set(have.map(id));
+  const add=(Array.isArray(src.entries)?src.entries:[]).filter(x=>day.test(x.date)&&typeof x.text==="string"&&!forbidden(x.text)&&!ids.has(id(x)));
+  saveLog([...have,...add].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),d);
+  got.push(`광고 ${add.length}개`);
+  const mine=loadOffers(d), haveDates=new Set(mine.map(e=>e.date));
+  const more=(Array.isArray(src.offers)?src.offers:[]).filter(e=>day.test(e.date)&&typeof e.label==="string"&&typeof e.names==="string"&&!forbidden(e.names)&&!haveDates.has(e.date));
+  if(more.length){localStorage.setItem(KEY("offers",d),JSON.stringify([...mine,...more.map(e=>({date:e.date,label:e.label,names:e.names}))]));got.push(`헌금 명단 ${new Set(more.map(e=>e.date)).size}주`);}
+  const old=loadPages(d), seen=new Set(old.map(e=>e.date));
+  const pages=(Array.isArray(src.pages)?src.pages:[]).filter(e=>day.test(e.date)&&Array.isArray(e.lines)&&!seen.has(e.date)).map(e=>({date:e.date,lines:e.lines.map(scrub).filter(Boolean),ads:(Array.isArray(e.ads)?e.ads:[]).map(scrub).filter(Boolean)}));
+  if(pages.length) got.push(savePages([...old,...pages],d)?`주보 내용 ${pages.length}주`:"(저장 공간 부족으로 주보 내용 제외)");
+  const own=d===DEPT?tpls:(allTpls[d]=allTpls[d]||{});
+  const inTpl=(Array.isArray(src.templates)?src.templates:[]).filter(t=>day.test(t.date)&&/\.hwpx?$/i.test(t.name)&&typeof t.data==="string"&&typeof t.size==="string"&&!(own[t.size]?.date>t.date));
+  if(inTpl.length){for(const t of inTpl) own[t.size]={name:t.name,date:t.date,data:fromB64(t.data)}; saveTpls(d).catch(()=>{}); got.push("주보 틀");}
+  if(typeof src.couples==="string"&&src.couples&&!forbidden(src.couples)){localStorage.setItem(KEY("couples",d),src.couples);if(d===DEPT)$("couples").value=src.couples;got.push("부부 목록");}
+  return got;
+}
 function applyData(text){
     const d=JSON.parse(text); if(d.kind!=="주보 광고 기록"||!Array.isArray(d.entries)) throw 0;
-    const have=loadLog(), id=x=>x.date+x.sec+x.text, ids=new Set(have.map(id));
-    const add=d.entries.filter(x=>/^20\d\d-\d\d-\d\d$/.test(x.date)&&typeof x.text==="string"&&!forbidden(x.text)&&!ids.has(id(x)));
-    saveLog([...have,...add].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0));
-    const got=[`광고 ${add.length}개`];
-    const mine=loadOffers(), haveDates=new Set(mine.map(e=>e.date));
-    const more=(Array.isArray(d.offers)?d.offers:[]).filter(e=>/^20\d\d-\d\d-\d\d$/.test(e.date)&&typeof e.label==="string"&&typeof e.names==="string"&&!forbidden(e.names)&&!haveDates.has(e.date));
-    if(more.length){localStorage.setItem("offers",JSON.stringify([...mine,...more.map(e=>({date:e.date,label:e.label,names:e.names}))]));got.push(`헌금 명단 ${new Set(more.map(e=>e.date)).size}주`);}
-    const old=loadPages(), seen=new Set(old.map(e=>e.date));
-    const pages=(Array.isArray(d.pages)?d.pages:[]).filter(e=>/^20\d\d-\d\d-\d\d$/.test(e.date)&&Array.isArray(e.lines)&&!seen.has(e.date)).map(e=>({date:e.date,lines:e.lines.map(scrub).filter(Boolean)}));
-    if(pages.length) got.push(savePages([...old,...pages])?`주보 내용 ${pages.length}주`:"(저장 공간 부족으로 주보 내용 제외)");
-    const inTpl=(Array.isArray(d.templates)?d.templates:[]).filter(t=>/^20\d\d-\d\d-\d\d$/.test(t.date)&&/\.hwpx?$/i.test(t.name)&&typeof t.data==="string"&&typeof t.size==="string"&&!(tpls[t.size]?.date>t.date));
-    if(inTpl.length){for(const t of inTpl) tpls[t.size]={name:t.name,date:t.date,data:fromB64(t.data)}; saveTpls().catch(()=>{}); showTpl(); got.push("주보 틀(맨 위 ① 칸의 '저장된 틀 열기')");}
-    if(typeof d.couples==="string"&&d.couples&&!forbidden(d.couples)){localStorage.setItem("couples",d.couples);$("couples").value=d.couples;got.push("부부 목록");}
+    const parts=DEPTS.map(name=>[name,name==="장년부"?d:d.depts?.[name]]).filter(([,x])=>hasData(x)).map(([name,x])=>`${name}: ${mergeDept(name,x).join(", ")}`);
     const set=Object.entries(d.settings||{}).filter(([k,v])=>k.startsWith("cfg9:")&&typeof v==="string"&&!forbidden(v));
     for(const [k,v] of set) localStorage.setItem(k,v);
-    if(set.length) got.push("설정");
-    showLog(`${got.join(", ")}을 불러왔습니다.`+(doc&&set.length?" 설정은 주보를 다시 올리면 적용됩니다.":"")); showDraft();
+    if(set.length) parts.push("설정");
+    showTpl();
+    showLog(`불러왔습니다 — ${parts.join(" / ")}.`+(doc&&set.length?" 설정은 주보를 다시 올리면 적용됩니다.":"")); showDraft();
 }
 $("logload").onchange=async e=>{
   const file=e.target.files[0]; e.target.value=""; if(!file) return;
@@ -1047,8 +1071,9 @@ function driveToken(scope){
 async function drive(sending){
   const say=t=>$("gmsg").textContent=t;
   if(!/^https?:$/.test(location.protocol)) { say("이 파일에서는 드라이브 단추가 안 됩니다. 인터넷 주소에서 열어 주세요: "); $("gmsg").append(el("a",{href:"https://fotobykim.github.io/jubo/",target:"_blank",rel:"noopener",textContent:"https://fotobykim.github.io/jubo/"})); return; }
-  if(sending&&!loadLog().length&&!loadOffers().length&&!loadPages().length&&!Object.keys(tpls).length&&!localStorage.getItem("couples")) return say("이 기기에는 기억한 광고가 없어 저장하지 않았습니다. (드라이브의 자료가 빈 것으로 바뀌지 않게 막았습니다.)");
-  if(sending&&!confirm("성도 이름, 헌금 명단, 주보 내용이 들어 있는 내 자료를 구글 드라이브에 보냅니다. 계속할까요?")) return;
+  if(sending){await tplReady;}
+  if(sending&&!deptsHere().length) return say("이 기기에는 기억한 광고가 없어 저장하지 않았습니다. (드라이브의 자료가 빈 것으로 바뀌지 않게 막았습니다.)");
+  if(sending&&!confirm(`드라이브 파일이 이 기기의 자료로 바뀝니다. 올라가는 부서: ${deptsHere().join(", ")}\n\n`+"성도 이름, 헌금 명단, 주보 내용이 들어 있는 내 자료를 구글 드라이브에 보냅니다. 계속할까요?")) return;
   try{
     say("구글 로그인 창에서 허용해 주세요.");
     const token=await driveToken(sending?"drive.file":"drive.readonly");
@@ -1061,7 +1086,7 @@ async function drive(sending){
       for(const f of files.slice(0,5)){
         const text=await (await call(`/drive/v3/files/${f.id}?alt=media`)).text();
         let d; try{d=JSON.parse(text);}catch{continue;}
-        if(d.kind!=="주보 광고 기록"||!d.entries?.length&&!d.couples&&!d.offers?.length&&!d.pages?.length&&!d.templates?.length) continue;
+        if(d.kind!=="주보 광고 기록"||![d,...Object.values(d.depts||{})].some(hasData)) continue;
         applyData(text); return say(`드라이브에서 불러왔습니다: ${f.name} (${new Date(f.modifiedTime).toLocaleString("ko-KR")})`);
       }
       return say("드라이브의 '주보 내 자료' 파일에 광고가 하나도 없습니다.");
@@ -1079,7 +1104,7 @@ async function drive(sending){
 if(!/^https?:$/.test(location.protocol)){$("webonly").classList.add("hidden");$("fileonly").classList.remove("hidden");}
 $("gsave").onclick=()=>drive(true);
 $("gload").onclick=()=>drive(false);
-$("logdel").onclick=()=>{if(confirm("기억한 광고, 헌금 명단, 주보 내용, 주보 틀을 모두 지울까요? 되돌릴 수 없습니다.")){localStorage.removeItem("adlog");localStorage.removeItem("offers");localStorage.removeItem("pages");tpls={};saveTpls().catch(()=>{});showTpl();showLog("지웠습니다.");showDraft();}};
+$("logdel").onclick=()=>{if(confirm(DEPT+"의 기억한 광고, 헌금 명단, 주보 내용, 주보 틀을 모두 지울까요? 되돌릴 수 없습니다.")){localStorage.removeItem(KEY("adlog"));localStorage.removeItem(KEY("offers"));localStorage.removeItem(KEY("pages"));tpls={};saveTpls().catch(()=>{});showTpl();showLog("지웠습니다.");showDraft();}};
 showLog();
 
 // ───────── 찾기 (읽은 내용은 창을 닫으면 사라짐. 저장하지 않음) ─────────
@@ -1093,7 +1118,7 @@ function blocksOf(parsed){
     if(!kind) continue;
     used.push(f.old.replace(/\s/g,""));
     const parts=kind==="광고"?(s=>[...s.head,...s.items])(splitItems(f.old)):[`${f.label}: ${f.old}`];
-    blocks.push({kind,label:f.label,lines:parts});
+    blocks.push({kind,label:f.label,lines:parts,logged:!!secOf(f)});
   }
   const rest=[];
   for(const t of parsed.tables){
@@ -1161,7 +1186,7 @@ function search(){
     const by=new Map(), at=d=>by.get(d)||by.set(d,{date:d,blocks:[]}).get(d);
     for(const e of loadLog()) at(e.date).blocks.push({kind:"광고",label:`${e.sec} 광고`,lines:[e.text]});
     for(const e of loadOffers()) at(e.date).blocks.push({kind:"헌금",label:e.label,lines:[`${e.label}: ${e.names}`]});
-    for(const e of loadPages()) at(e.date).blocks.push({kind:"주보",label:"주보 내용",lines:e.lines});
+    for(const e of loadPages()){ at(e.date).blocks.push({kind:"주보",label:"주보 내용",lines:e.lines}); if(e.ads?.length) at(e.date).blocks.push({kind:"광고",label:"광고",lines:e.ads}); }
     data=[...by.values()].sort((a,b)=>b.date<a.date?-1:1);
   }
   let count=0, total=0; const nodes=[];
@@ -1223,7 +1248,7 @@ const toB64=buf=>{const a=new Uint8Array(buf);let t="";for(let i=0;i<a.length;i+
 const fromB64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 
 // ───────── 주보 틀 (모양은 그대로, 헌금 명단·금액은 비움). 내 자료 파일에 함께 담아 복구에 씀 ─────────
-let tpls={}; // 용지 크기별로 가장 최근 것 하나 (장년·청년이 서로 덮지 않게)
+let tpls={}, allTpls={}; // 이 부서의 틀(용지 크기별 최근 것 하나), 모든 부서의 틀
 const TINY_PNG="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
 async function blankCopy(name,buf){
   const parsed=parseDoc({name},buf.slice(0)), edits=new Map(), key=p=>p.pi!==undefined?p.section+"@"+p.pi:p;
@@ -1248,11 +1273,12 @@ async function blankCopy(name,buf){
   for(const e of cfb.entries){ if(e.name==="PrvText") e.data=new Uint8Array([32,0]); if(e.name==="PrvImage") e.data=png; }
   return new Uint8Array(await new Blob([writeCfb(cfb)]).arrayBuffer());
 }
-const saveTpls=()=>dirStore("readwrite",s=>s.put(tpls,"tpls"));
+const saveTpls=(d=DEPT)=>{const v=d===DEPT?(allTpls[d]=tpls):allTpls[d]||{}; return dirStore("readwrite",s=>s.put(v,KEY("tpls",d)));};
 async function keepTemplate(file,buf){
   try{
+    if(otherDept(file)) return;
     const name=file.normalize("NFC"), r=parseDoc({name},buf.slice(0)), fields=findFields(r.tables), date=dateIn(dateField(fields)?.old||"");
-    if(!date||!fields.some(secOf)) return;
+    if(!date||DEPT==="장년부"&&!fields.some(secOf)) return;
     await tplReady;
     if(tpls[r.size]&&tpls[r.size].date>date) return;
     const data=await blankCopy(name,buf);
@@ -1267,7 +1293,7 @@ function showTpl(){
     return el("p",null,b,el("span",{className:"small",textContent:" 모양은 그대로, 헌금 명단·금액은 비어 있습니다. 인터넷 없이도 열립니다."}));
   }));
 }
-const tplReady=dirStore("readonly",s=>s.get("tpls")).then(t=>{tpls=t||{};showTpl();}).catch(()=>{});
+const tplReady=Promise.all(DEPTS.map(d=>dirStore("readonly",s=>s.get(KEY("tpls",d))).then(t=>{allTpls[d]=t||{};}))).then(()=>{tpls=allTpls[DEPT];showTpl();}).catch(()=>{});
 // 주보 안의 모든 글에 연락처나 주민번호처럼 보이는 것이 있는지
 function privateText(){
   const texts=doc.zip
@@ -1697,7 +1723,7 @@ async function download(list){
     const made=await build(list);
     new Blob([made]).arrayBuffer().then(b=>keepTemplate(doc.name,b));
     save(made,date?`${date.slice(5,7)}${date.slice(8)} 주보${ext}`:doc.name.replace(/(\.hwpx?)$/i," (새로)$1"));
-    if(date&&doc.fields.some(secOf)){saveLog(addToLog(loadLog(),date,doc.fields.filter(f=>f.on),f=>f.value).log);addOffers(date,doc.fields,f=>f.value);try{addPage(date,parseDoc({name:doc.name},await new Blob([made]).arrayBuffer()));}catch{}showLog();}
+    if(date&&!otherDept(doc.name)&&doc.fields.some(secOf)){saveLog(addToLog(loadLog(),date,doc.fields.filter(f=>f.on),f=>f.value).log);addOffers(date,doc.fields,f=>f.value);try{addPage(date,parseDoc({name:doc.name},await new Blob([made]).arrayBuffer()));}catch{}showLog();}
     $("smsg").textContent=" 저장했습니다. 다운로드 폴더에서 확인하세요. 주보를 다 만드셨으면 중간 저장 파일은 지워 주세요.";
   }catch(err){$("smsg").textContent=" 저장하지 못했습니다: "+err.message;}
 }
@@ -1718,13 +1744,23 @@ drop2.ondrop=e=>{e.preventDefault();drop2.classList.remove("over");if(e.dataTran
 addEventListener("dragover",e=>e.preventDefault()); addEventListener("drop",e=>e.preventDefault());
 $("form").onclick=async()=>save(await makeForm(),"주보 양식.hwpx");
 $("data").onchange=e=>{if(e.target.files.length)fill([...e.target.files]);e.target.value="";};
-$("couples").value=localStorage.getItem("couples")||"";
+$("couples").value=localStorage.getItem(KEY("couples"))||"";
+$("depts").replaceChildren(...DEPTS.flatMap(d=>{
+  const b=el("button",{type:"button",textContent:(d===DEPT?"✔ ":"")+d});
+  b.setAttribute("aria-pressed",d===DEPT); if(d!==DEPT) b.style.cssText="background:#e9ebf2;color:#101c45";
+  b.onclick=()=>{
+    if(d===DEPT||!$("work").classList.contains("hidden")&&!confirm("부서를 바꾸면 지금 작업 화면이 닫힙니다. 계속할까요?")) return;
+    localStorage.setItem("dept",d); location.reload();
+  };
+  return [b," "];
+}));
+document.querySelector("header h1").textContent="주보 만들기 · "+DEPT;
 $("saveCouples").onclick=()=>{
   const v=parseCouples($("couples").value).map(a=>a.join(" ")).join("\n");
   if(forbidden($("couples").value)){$("cmsg").textContent="연락처는 저장할 수 없습니다.";return;}
-  localStorage.setItem("couples",v); $("couples").value=v; $("cmsg").textContent="저장했습니다.";
+  localStorage.setItem(KEY("couples"),v); $("couples").value=v; $("cmsg").textContent="저장했습니다.";
 };
-$("clearCouples").onclick=()=>{localStorage.removeItem("couples");$("couples").value="";$("cmsg").textContent="지웠습니다.";};
+$("clearCouples").onclick=()=>{localStorage.removeItem(KEY("couples"));$("couples").value="";$("cmsg").textContent="지웠습니다.";};
 </script>
 </body>
 </html>
