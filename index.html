@@ -100,10 +100,16 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <p>지난 주보를 <b>여러 개 한꺼번에</b> 고르세요. 광고 문장, 헌금 명단(이름만, 금액 제외)과 날짜를 이 컴퓨터에 기억하고, 주보는 보관하지 않습니다.</p>
 <input type="file" id="past" accept=".hwp,.hwpx" multiple>
 <p id="logmsg"></p>
-<p><b>다른 기기로 옮기기</b> <span class="small">광고 기록, 헌금 명단(이름만), 부부 목록, 설정을 파일 하나에 담습니다. 구글 드라이브에 넣어 두고 다른 컴퓨터에서 불러오세요.</span></p>
-<p><button type="button" id="logsave">내 자료 파일로 저장</button> <label>내 자료 파일 불러오기 <input type="file" id="logload" accept=".json"></label> <button type="button" id="logdel">기억한 것 지우기</button></p>
+<p><b>다른 기기에서도 쓰기</b> <span class="small">기억한 자료(광고, 헌금 명단 이름, 부부 목록, 설정)를 구글 드라이브에 올려 두면, 주보 파일이 없는 기기에서도 불러와 쓸 수 있습니다. 주보 파일과 헌금 금액은 올라가지 않습니다.</span></p>
+<div id="webonly">
 <p><b>구글 드라이브</b> <button type="button" id="gsave">드라이브에 저장</button> <button type="button" id="gload">드라이브에서 불러오기</button></p>
-<p class="small">불러오기는 내 드라이브의 가장 최근 "주보 내 자료" 파일을 가져옵니다. 직접 올린 파일도 됩니다.</p>
+<p class="small"><b>저장</b> = 이 기기 → 구글 (올리기). <b>불러오기</b> = 구글 → 이 기기 (내려받기). 자동으로 올라가지 않으니 주보를 만든 뒤 <b>저장</b>을 눌러 주세요. 직접 올린 "주보 내 자료" 파일도 불러옵니다.</p>
+</div>
+<div id="fileonly" class="hidden">
+<p class="warn">지금은 컴퓨터의 파일로 열었습니다. 여기서는 <b>드라이브에 저장·불러오기 단추를 쓸 수 없습니다.</b></p>
+<p class="small">① 아래 <b>내 자료 파일로 저장</b> → ② 그 파일을 <b>drive.google.com</b>에 끌어다 놓기. 또는 <a href="https://fotobykim.github.io/jubo/" target="_blank" rel="noopener">인터넷 주소</a>에서 열면 단추로 바로 됩니다.</p>
+</div>
+<p><button type="button" id="logsave">내 자료 파일로 저장</button> <label>내 자료 파일 불러오기 <input type="file" id="logload" accept=".json"></label> <button type="button" id="logdel">기억한 것 지우기</button></p>
 <p id="gmsg" class="warn"></p>
 <details><summary class="small">저장된 광고 보기 · 지우기</summary><div id="loglist"></div></details>
 </section>
@@ -1040,6 +1046,7 @@ async function drive(sending){
     say("드라이브에 저장했습니다.");
   }catch(err){say(err.message||"드라이브에서 가져온 파일을 읽지 못했습니다.");}
 }
+if(!/^https?:$/.test(location.protocol)){$("webonly").classList.add("hidden");$("fileonly").classList.remove("hidden");}
 $("gsave").onclick=()=>drive(true);
 $("gload").onclick=()=>drive(false);
 $("logdel").onclick=()=>{if(confirm("기억한 광고와 헌금 명단을 모두 지울까요? 되돌릴 수 없습니다.")){localStorage.removeItem("adlog");localStorage.removeItem("offers");showLog("지웠습니다.");showDraft();}};
