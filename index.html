@@ -90,18 +90,18 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <h2>🔍 찾기</h2>
 <p class="row2"><input type="text" id="q" placeholder="예: 3월 둘째주 광고 / 홍길동 / 2026년 10월 헌금" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px"><button type="button" id="qgo">찾기</button></p>
 <p><button type="button" id="qdir">주보 폴더 지정해서 읽기</button> <button type="button" id="qother" class="hidden">다른 폴더</button> <label>또는 주보 파일 고르기 <input type="file" id="qfiles" accept=".hwp,.hwpx" multiple></label></p>
-<p class="small" id="qmsg">지난 광고는 바로 찾을 수 있습니다. 이름·헌금까지 찾으려면 주보를 읽어 주세요. 읽은 내용은 저장하지 않고, 창을 닫으면 사라집니다.</p>
+<p class="small" id="qmsg">기억해 둔 광고와 헌금 명단은 바로 찾을 수 있습니다. 예배 순서 등 다른 곳까지 찾으려면 주보를 읽어 주세요. 이렇게 읽은 내용은 저장하지 않고, 창을 닫으면 사라집니다.</p>
 <p><label><input type="checkbox" id="qsort"> 헌금 명단 이름을 가나다순으로 보기</label> <span class="small">(주보에 적힌 순서와 견줄 때는 끄세요)</span></p>
 <div id="qout"></div>
 </section>
 
 <section class="card">
-<h2>광고 기록 <span class="small">(처음 한 번 모아 두면 됩니다)</span></h2>
-<p>지난 주보를 <b>여러 개 한꺼번에</b> 고르세요. 광고 문장과 날짜만 이 컴퓨터에 기억하고, 주보는 보관하지 않습니다.</p>
+<h2>지난 주보 기억 <span class="small">(처음 한 번 모아 두면 됩니다)</span></h2>
+<p>지난 주보를 <b>여러 개 한꺼번에</b> 고르세요. 광고 문장, 헌금 명단(이름만, 금액 제외)과 날짜를 이 컴퓨터에 기억하고, 주보는 보관하지 않습니다.</p>
 <input type="file" id="past" accept=".hwp,.hwpx" multiple>
 <p id="logmsg"></p>
-<p><b>다른 기기로 옮기기</b> <span class="small">광고 기록, 부부 목록, 설정을 파일 하나에 담습니다. 구글 드라이브에 넣어 두고 다른 컴퓨터에서 불러오세요.</span></p>
-<p><button type="button" id="logsave">내 자료 파일로 저장</button> <label>내 자료 파일 불러오기 <input type="file" id="logload" accept=".json"></label> <button type="button" id="logdel">광고 기록 지우기</button></p>
+<p><b>다른 기기로 옮기기</b> <span class="small">광고 기록, 헌금 명단(이름만), 부부 목록, 설정을 파일 하나에 담습니다. 구글 드라이브에 넣어 두고 다른 컴퓨터에서 불러오세요.</span></p>
+<p><button type="button" id="logsave">내 자료 파일로 저장</button> <label>내 자료 파일 불러오기 <input type="file" id="logload" accept=".json"></label> <button type="button" id="logdel">기억한 것 지우기</button></p>
 <p><b>구글 드라이브</b> <button type="button" id="gsave">드라이브에 저장</button> <button type="button" id="gload">드라이브에서 불러오기</button></p>
 <p class="small">불러오기는 내 드라이브의 가장 최근 "주보 내 자료" 파일을 가져옵니다. 직접 올린 파일도 됩니다.</p>
 <p id="gmsg" class="warn"></p>
@@ -851,9 +851,24 @@ function addToLog(log,date,fields,value){
   const newest=out.reduce((a,e)=>e.date>a?e.date:a,"");
   return {log:out.filter(e=>days(newest,e.date)<=761).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),skipped};
 }
+// 헌금 명단: 날짜·항목·이름만 기억 (금액은 저장하지 않음)
+const loadOffers=()=>{try{return JSON.parse(localStorage.getItem("offers")||"[]");}catch{return [];}};
+function addOffers(date,fields,value){
+  const add=[];
+  for(const f of fields){
+    const label=f.label.replace(/\s/g,"");
+    if(!/십일조|헌금|번제|주정/.test(label)||/수입|지출|잔액/.test(label)) continue;
+    const names=value(f).replace(/[₩\\]?\d[\d,]{2,}\s*원?/g," ").replace(/\s+/g," ").trim();
+    if(names&&!forbidden(names)) add.push({date,label:f.label,names});
+  }
+  if(!add.length) return;
+  const all=[...loadOffers().filter(e=>e.date!==date),...add], newest=all.reduce((a,e)=>e.date>a?e.date:a,"");
+  localStorage.setItem("offers",JSON.stringify(all.filter(e=>days(newest,e.date)<=761)));
+}
 function showLog(msg){
   const log=loadLog(), dates=[...new Set(log.map(e=>e.date))];
-  $("logmsg").textContent=(msg?msg+" ":"")+(log.length?`기억한 광고 ${log.length}개 · 주보 ${dates.length}주 (${dates[0]} ~ ${dates[dates.length-1]})`:"아직 기억한 광고가 없습니다.");
+  const weeks=new Set(loadOffers().map(e=>e.date)).size;
+  $("logmsg").textContent=(msg?msg+" ":"")+(log.length?`기억한 광고 ${log.length}개 · 주보 ${dates.length}주 (${dates[0]} ~ ${dates[dates.length-1]})`:"아직 기억한 광고가 없습니다.")+` · 헌금 명단 ${weeks}주`;
   $("loglist").replaceChildren(...dates.slice().reverse().map(d=>el("div",null,el("b",{textContent:d}),
     ...log.filter(e=>e.date===d).map(e=>el("div",{className:"cand"},
       el("button",{type:"button",textContent:"✕",title:"이 광고 지우기",onclick:()=>{saveLog(loadLog().filter(x=>!(x.date===e.date&&x.sec===e.sec&&x.text===e.text)));showLog();showDraft();}}),
@@ -868,6 +883,7 @@ async function collect(files){
       const fields=findFields(parseDoc(file,await file.arrayBuffer()).tables);
       const date=dateIn(dateField(fields)?.old||"");
       if(!date||!fields.some(secOf)) throw 0;
+      addOffers(date,fields,f=>f.old);
       const r=addToLog(log,date,fields,f=>f.old); log=r.log; skipped+=r.skipped; done++;
     }catch{failed.push(file.name);}
   }
@@ -958,7 +974,7 @@ function showDraft(){
 $("target").onchange=()=>showDraft();
 $("past").onchange=e=>{const files=[...e.target.files];e.target.value="";if(files.length)collect(files);};
 const cfgKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith("cfg9:"));
-const dataJson=()=>JSON.stringify({kind:"주보 광고 기록",entries:loadLog(),couples:localStorage.getItem("couples")||"",settings:Object.fromEntries(cfgKeys().map(k=>[k,localStorage.getItem(k)]))});
+const dataJson=()=>JSON.stringify({kind:"주보 광고 기록",entries:loadLog(),offers:loadOffers(),couples:localStorage.getItem("couples")||"",settings:Object.fromEntries(cfgKeys().map(k=>[k,localStorage.getItem(k)]))});
 $("logsave").onclick=()=>save(new Blob([dataJson()],{type:"application/json"}),`주보 내 자료 ${iso(new Date())}.json`);
 function applyData(text){
     const d=JSON.parse(text); if(d.kind!=="주보 광고 기록"||!Array.isArray(d.entries)) throw 0;
@@ -966,6 +982,9 @@ function applyData(text){
     const add=d.entries.filter(x=>/^20\d\d-\d\d-\d\d$/.test(x.date)&&typeof x.text==="string"&&!forbidden(x.text)&&!ids.has(id(x)));
     saveLog([...have,...add].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0));
     const got=[`광고 ${add.length}개`];
+    const mine=loadOffers(), haveDates=new Set(mine.map(e=>e.date));
+    const more=(Array.isArray(d.offers)?d.offers:[]).filter(e=>/^20\d\d-\d\d-\d\d$/.test(e.date)&&typeof e.label==="string"&&typeof e.names==="string"&&!forbidden(e.names)&&!haveDates.has(e.date));
+    if(more.length){localStorage.setItem("offers",JSON.stringify([...mine,...more.map(e=>({date:e.date,label:e.label,names:e.names}))]));got.push(`헌금 명단 ${new Set(more.map(e=>e.date)).size}주`);}
     if(typeof d.couples==="string"&&d.couples&&!forbidden(d.couples)){localStorage.setItem("couples",d.couples);$("couples").value=d.couples;got.push("부부 목록");}
     const set=Object.entries(d.settings||{}).filter(([k,v])=>k.startsWith("cfg9:")&&typeof v==="string"&&!forbidden(v));
     for(const [k,v] of set) localStorage.setItem(k,v);
@@ -995,8 +1014,8 @@ function driveToken(scope){
 async function drive(sending){
   const say=t=>$("gmsg").textContent=t;
   if(!/^https?:$/.test(location.protocol)) { say("이 파일에서는 드라이브 단추가 안 됩니다. 인터넷 주소에서 열어 주세요: "); $("gmsg").append(el("a",{href:"https://fotobykim.github.io/jubo/",target:"_blank",rel:"noopener",textContent:"https://fotobykim.github.io/jubo/"})); return; }
-  if(sending&&!loadLog().length&&!localStorage.getItem("couples")) return say("이 기기에는 기억한 광고가 없어 저장하지 않았습니다. (드라이브의 자료가 빈 것으로 바뀌지 않게 막았습니다.)");
-  if(sending&&!confirm("성도 이름이 들어 있을 수 있는 내 자료를 구글 드라이브에 보냅니다. 계속할까요?")) return;
+  if(sending&&!loadLog().length&&!loadOffers().length&&!localStorage.getItem("couples")) return say("이 기기에는 기억한 광고가 없어 저장하지 않았습니다. (드라이브의 자료가 빈 것으로 바뀌지 않게 막았습니다.)");
+  if(sending&&!confirm("성도 이름과 헌금 명단이 들어 있는 내 자료를 구글 드라이브에 보냅니다. 계속할까요?")) return;
   try{
     say("구글 로그인 창에서 허용해 주세요.");
     const token=await driveToken(sending?"drive.file":"drive.readonly");
@@ -1009,7 +1028,7 @@ async function drive(sending){
       for(const f of files.slice(0,5)){
         const text=await (await call(`/drive/v3/files/${f.id}?alt=media`)).text();
         let d; try{d=JSON.parse(text);}catch{continue;}
-        if(d.kind!=="주보 광고 기록"||!d.entries?.length&&!d.couples) continue;
+        if(d.kind!=="주보 광고 기록"||!d.entries?.length&&!d.couples&&!d.offers?.length) continue;
         applyData(text); return say(`드라이브에서 불러왔습니다: ${f.name} (${new Date(f.modifiedTime).toLocaleString("ko-KR")})`);
       }
       return say("드라이브의 '주보 내 자료' 파일에 광고가 하나도 없습니다.");
@@ -1023,7 +1042,7 @@ async function drive(sending){
 }
 $("gsave").onclick=()=>drive(true);
 $("gload").onclick=()=>drive(false);
-$("logdel").onclick=()=>{if(confirm("기억한 광고를 모두 지울까요? 되돌릴 수 없습니다.")){localStorage.removeItem("adlog");showLog("지웠습니다.");showDraft();}};
+$("logdel").onclick=()=>{if(confirm("기억한 광고와 헌금 명단을 모두 지울까요? 되돌릴 수 없습니다.")){localStorage.removeItem("adlog");localStorage.removeItem("offers");showLog("지웠습니다.");showDraft();}};
 showLog();
 
 // ───────── 찾기 (읽은 내용은 창을 닫으면 사라짐. 저장하지 않음) ─────────
@@ -1102,8 +1121,9 @@ function search(){
   const q=parseQuery(raw);
   let data=idx;
   if(!data){
-    const by=new Map();
-    for(const e of loadLog()) (by.get(e.date)||by.set(e.date,{date:e.date,blocks:[]}).get(e.date)).blocks.push({kind:"광고",label:`${e.sec} 광고`,lines:[e.text]});
+    const by=new Map(), at=d=>by.get(d)||by.set(d,{date:d,blocks:[]}).get(d);
+    for(const e of loadLog()) at(e.date).blocks.push({kind:"광고",label:`${e.sec} 광고`,lines:[e.text]});
+    for(const e of loadOffers()) at(e.date).blocks.push({kind:"헌금",label:e.label,lines:[`${e.label}: ${e.names}`]});
     data=[...by.values()].sort((a,b)=>b.date<a.date?-1:1);
   }
   let count=0, total=0; const nodes=[];
@@ -1125,7 +1145,7 @@ function search(){
     nodes.push(el("div",{className:"sec",textContent:(b.date?`${+b.date.slice(0,4)}년 ${+b.date.slice(5,7)}월 ${+b.date.slice(8)}일`:b.name)+(b.folder?`  · ${b.folder}`:"")}),
       ...hits.map(h=>el("div",{className:"found"},el("b",{textContent:h.label}),...h.lines.map(l=>marked($("qsort").checked&&h.kind==="헌금"?sortNames(l):l,q.terms)))));
   }
-  const note=!idx&&(q.kind!=="광고")?el("p",{className:"warn",textContent:"지금은 기억해 둔 광고에서만 찾았습니다. 이름·헌금까지 찾으려면 위에서 주보를 읽어 주세요."}):null;
+  const note=!idx&&q.kind!=="광고"?el("p",{className:"small",textContent:loadOffers().length?"기억해 둔 광고와 헌금 명단에서 찾았습니다. 예배 순서 등 주보의 다른 곳까지 찾으려면 위에서 주보를 읽어 주세요.":"아직 기억한 헌금 명단이 없습니다. 아래 '광고 기록' 칸에 지난 주보를 한 번 넣어 주세요."}):null;
   out.append(el("p",null,el("b",{textContent:total?`주보 ${total}주에서 찾았습니다.`+(total>count?` 최근 ${count}주만 보여 줍니다. 년·월을 함께 적어 주세요.`:""):"찾은 것이 없습니다."})),...(note?[note]:[]),...nodes);
 }
 $("qgo").onclick=search; $("qsort").onchange=search;
@@ -1589,7 +1609,7 @@ async function download(list){
     const d=dateField(doc.fields), date=d&&d.value!==d.old?dateIn(d.value):null;
     const ext=doc.name.match(/\.hwpx?$/i)?.[0]||"";
     save(await build(list),date?`${date.slice(5,7)}${date.slice(8)} 주보${ext}`:doc.name.replace(/(\.hwpx?)$/i," (새로)$1"));
-    if(date&&doc.fields.some(secOf)){saveLog(addToLog(loadLog(),date,doc.fields.filter(f=>f.on),f=>f.value).log);showLog();}
+    if(date&&doc.fields.some(secOf)){saveLog(addToLog(loadLog(),date,doc.fields.filter(f=>f.on),f=>f.value).log);addOffers(date,doc.fields,f=>f.value);showLog();}
     $("smsg").textContent=" 저장했습니다. 다운로드 폴더에서 확인하세요. 주보를 다 만드셨으면 중간 저장 파일은 지워 주세요.";
   }catch(err){$("smsg").textContent=" 저장하지 못했습니다: "+err.message;}
 }
