@@ -117,7 +117,7 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <li>광고, 헌금 명단, 예배 순서와 주보 틀을 기억합니다. 주보 파일 자체는 보관하지 않습니다.</li></ol>
 <h3>2. 매주</h3>
 <ol><li><b>📄 주보 만들기</b>에 지난주 주보를 넣습니다.</li>
-<li>광고 초안에서 이번 주 광고를 확인해 넣습니다. (중고등부·청년부는 광고 초안이 아직 안 됩니다)</li>
+<li>광고 초안에서 이번 주 광고를 확인해 넣습니다. <b>📢 예고 찾기</b>에 지난주 주보를 넣으면 새해·절기 예고를 찾아 새 내용으로 바꿔 줍니다. (중고등부·청년부는 광고 초안이 아직 안 됩니다)</li>
 <li>내용을 확인하고 고친 뒤 <b>저장</b>합니다. 파일은 <b>다운로드</b> 폴더에 생깁니다.</li>
 <li>한글에서 열어 꼭 확인합니다.</li>
 <li>하다가 멈출 때는 <b>중간 저장</b>을 누릅니다.</li></ol>
@@ -1021,9 +1021,24 @@ function dateNote(text,target,old){
   return old&&/\d\s*\(\s*[월화수목금토주]|\d\s*\/\s*\d|\d월/.test(text)?"작년·예전 날짜인지 확인하세요":"";
 }
 // 미리 ✔ : 거의 매주 나오는 것, 작년 가장 가까운 주의 것, 올린 주보가 최근이면 그 광고. 날짜가 지난 것은 빼 둠
-function candidates(f,target,stale){
+// 지난주 예고: 만들 주일 앞 4주 주보의 광고 중 앞으로의 날짜(또는 이번 달)가 적힌 것. 제목마다 가장 최근 것
+function previews(target,made){
+  const mon=+target.slice(5,7);
+  const ahead=e=>[...e.text.matchAll(/(\d{1,2})\s*(?:\/|월\s*)(\d{1,2})/g)].some(([,m,d])=>{
+    let n=days(`${target.slice(0,4)}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`,target);
+    if(n<-200) n+=365; return n>=0&&n<=60;
+  })||+e.date.slice(5,7)!==mon&&new RegExp(`(?<!\\d)${mon}월`).test(e.text);
+  const out=new Map();
+  for(const e of loadLog()){
+    const n=days(target,e.date), k=adKey(e.text), x=out.get(k);
+    if(n<1||n>28||made&&made<target&&e.date<=made||!ahead(e)) continue; // 올린 주보에 이미 반영된 예고는 뺌
+    if(!x||e.date>=x.date) out.set(k,e);
+  }
+  return out;
+}
+function candidates(f,target,stale,soon){
   const sec=secOf(f), log=loadLog().filter(e=>e.sec===sec), seen=new Set(), out=[];
-  const add=(text,kind,on)=>{const k=adKey(text); if(seen.has(k)) return; seen.add(k); out.push({text,kind,on:on&&!dateNote(text,target,false)});};
+  const add=(text,kind,on)=>{const k=adKey(text); if(seen.has(k)) return; seen.add(k); const p=soon.get(k); if(p){text=p.text;kind="soon";on=true;} out.push({text,kind,from:p?.date,on:on&&!dateNote(text,target,false)});};
   const weeks=new Map();
   for(const e of log){const k=adKey(e.text);const x=weeks.get(k)||weeks.set(k,{d:new Set(),e}).get(k);x.d.add(e.date);if(e.date>=x.e.date)x.e=e;}
   const recent=[...new Set(loadLog().map(e=>e.date))].filter(d=>d<target).sort().slice(-8);
@@ -1031,6 +1046,7 @@ function candidates(f,target,stale){
   const weekly=()=>often.forEach(x=>add(x.e.text,"weekly",true));
   if(stale) weekly(); // 올린 주보가 오래되면 기록의 최신 글을 씀
   for(const t of splitItems(f.old).items) add(t,"now",!stale);
+  for(const e of soon.values()) if(e.field===f) add(e.text,"soon",true);
   const ago=`${+target.slice(0,4)-1}${target.slice(4)}`, far=e=>Math.abs(days(e.date,ago));
   const near=log.filter(e=>far(e)<=10).sort((a,b)=>far(a)-far(b));
   near.forEach(e=>add(e.text,"year",e.date===near[0].date));
@@ -1048,23 +1064,31 @@ function showDraft(){
   if(stale) out.push(el("p",{className:"warn",textContent:`올린 주보가 ${ko(made)} 것이라 오래되었습니다. 이 주보의 광고는 ✔ 하지 않았습니다. 가장 최근 주보가 맞는지 확인하세요.`}));
   const button=el("button",{type:"button",className:"big"}), top=el("button",{type:"button",className:"big"}), done=el("p");
   top.onclick=()=>button.onclick(); out.push(el("p",null,top));
+  const soon=previews(target,made);
+  for(const e of soon.values()) e.field=ads.find(f=>splitItems(f.old).items.some(t=>adKey(t)===adKey(e.text)))||ads.find(f=>secOf(f)===e.sec);
+  const near=loadLog().some(e=>{const n=days(target,e.date);return n>=1&&n<=14;});
+  const pick=el("input",{type:"file",accept:".hwp,.hwpx",multiple:true,onchange:async()=>{const files=[...pick.files];if(files.length)await collect(files);}});
+  out.push(el("div",{className:"draft"},el("label",null,"📢 지난주까지의 주보에서 예고 찾기 ",pick),
+    el("div",{className:near?"small":"warn",textContent:soon.size?`예고 ${soon.size}개를 찾아 새 내용으로 넣어 두었습니다. 표와 오후 모임의 제목·본문도 함께 확인하세요.`:near?"최근 주보에서 앞으로의 날짜가 적힌 예고를 찾지 못했습니다.":"최근 2주 주보가 기억에 없습니다. 지난주 주보를 여기에 넣으면 예고를 찾아 드립니다."})));
   let groups=[];
   const count=()=>{button.textContent=top.textContent=`✔ 한 광고 ${groups.reduce((n,g)=>n+g.rows.filter(r=>r.cb.checked).length,0)}개를 주보에 넣기`;};
   const item=c=>{
-    const [title,...rest]=c.text.split("\n"), note=dateNote(c.text,target,c.kind!=="now");
+    const [title,...rest]=c.text.split("\n"), note=dateNote(c.text,target,c.kind!=="now"&&c.kind!=="soon");
     const cb=el("input",{type:"checkbox",checked:c.on});
     const who=/이번\s*주|다음\s*주|담당/.test(c.text)&&/섬김|당번|담당/.test(title)?"담당 이름을 확인하세요":"";
     const body=el("div",null,el("div",{className:"ttl",textContent:title}));
     if(rest.length) body.append(el("details",null,el("summary",{textContent:"자세한 내용 보기"}),el("pre",{textContent:rest.join("\n")})));
     if(note) body.append(el("div",{className:"past",textContent:"⚠ "+note}));
     if(who) body.append(el("div",{className:"past",textContent:"⚠ "+who}));
+    if(c.from) body.append(el("div",{className:"small",textContent:`${md(c.from)} 주보의 예고`}));
     const box=el("label",{className:c.on?"pick sel":"pick"},cb,body);
     cb.onchange=()=>{box.classList.toggle("sel",cb.checked);count();};
     return {cb,c,el:box};
   };
   groups=ads.map(f=>{
-    const rows=candidates(f,target,stale).map(item), of=kind=>rows.filter(r=>r.c.kind===kind).map(r=>r.el);
+    const rows=candidates(f,target,stale,soon).map(item), of=kind=>rows.filter(r=>r.c.kind===kind).map(r=>r.el);
     out.push(el("div",{className:"sec",textContent:`${secOf(f)} 광고`}));
+    if(of("soon").length) out.push(el("div",{className:"grp",textContent:"● 지난주까지의 예고 (새 내용)"}),...of("soon"));
     if(of("now").length) out.push(el("div",{className:"grp",textContent:made?`● 올린 주보(${ko(made)})에 있던 광고`:"● 올린 주보에 있던 광고"}),...of("now"));
     if(of("weekly").length) out.push(el("div",{className:"grp",textContent:"● 거의 매주 나오는 광고"}),...of("weekly"));
     const year=rows.filter(r=>r.c.kind==="year");
@@ -1615,13 +1639,70 @@ function joinLines(texts,max){
   }
   return out;
 }
+// 자간 좁히기(hwp): 넘치는 광고 줄을 나누지 않고, 주보에 이미 있는 글자 모양 가운데 자간만 더 좁은 것으로 바꿔 한 줄에 넣음. 글자 크기·장평·글꼴은 그대로
+function charShapes(){
+  if(!doc.cshapes){const e=doc.cfb.entries.find(x=>x.name==="DocInfo"); doc.cshapes=parseRecords(doc.compressed?inflate(e.data):e.data).filter(r=>r.tag===21).map(r=>r.data);}
+  return doc.cshapes;
+}
+const csGap=q=>q[21]<<24>>24, csKey=q=>q.filter((v,i)=>i<21||i>27).join();
+// 이 문단에 글을 넣었을 때의 글자 모양 위치 [[위치,모양번호]]
+function shapesAfter(p,section,line){
+  const recs=doc.sections[section].recs, at=recs.indexOf(p.head), c=[{...p.head,data:p.head.data.slice()}];
+  for(let j=at+1;j<recs.length&&recs[j].level>p.head.level;j++) c.push({...recs[j],data:recs[j].data.slice()});
+  setParagraph(c,{text:p.text,tabs:p.tabs||[],head:c[0],textRec:c.find(r=>r.tag===TEXT&&r.level===p.head.level+1)||null},line);
+  const s=c.find(r=>r.tag===SHAPE&&r.level===p.head.level+1); if(!s) return null;
+  const d=new DataView(s.data.buffer,s.data.byteOffset,s.data.byteLength), out=[];
+  for(let i=0;i+8<=s.data.length;i+=8) out.push([d.getUint32(i,true),d.getUint32(i+4,true)]);
+  return out;
+}
+// 한 줄에 들어가면 {shapes: 바꿀 모양(안 바꿔도 되면 null)}, 못 넣으면 null. 한글 화면과 맞춰 본 어림값(빈칸 0.55, 97%까지)
+function tightFit(p,section,line,allow){
+  const info=lineInfo(p,section), shapes=info?.avail&&!line.includes("\t")&&shapesAfter(p,section,line); if(!shapes) return null;
+  const cs=charShapes(), text=line.replace(/\s+$/,""), lead=text.length-text.trimStart().length;
+  const at=(list,i)=>list.filter(s=>s[0]<=i).pop()[1];
+  const width=list=>[...text].reduce((w,c,i)=>{const q=cs[at(list,i)], size=q[42]|q[43]<<8|q[44]<<16; return w+(c===" "?0.55:/[“”‘’]/.test(c)?0.5:charW(c))*size*q[14]/100*(1+csGap(q)/100);},0);
+  const fits=list=>width(list)<=info.avail*0.97;
+  if(fits(shapes)) return {shapes:null};
+  if(!allow) return null;
+  for(const gap of [...new Set(cs.map(csGap))].filter(g=>g<0&&g>=-30).sort((a,b)=>b-a)){
+    const narrow=id=>{if(csGap(cs[id])<=gap) return id; const key=csKey(cs[id]); let best=id;
+      cs.forEach((q,i)=>{const g=csGap(q); if(g>=gap&&g<csGap(cs[best])&&csKey(q)===key) best=i;}); return best;};
+    const cuts=[...new Set([...shapes.map(s=>s[0]),lead])].sort((a,b)=>a-b); // 들여쓰기 빈칸은 그대로
+    const list=cuts.map(pos=>[pos,pos<lead?at(shapes,pos):narrow(at(shapes,pos))]);
+    if(fits(list)) return {shapes:list};
+  }
+  return null;
+}
+// hwp: 글자 모양까지 계산한 너비로 띄어쓰기에서 줄을 나눔
+function wrapFit(line,section,para,out,max){
+  const m=line.match(/^(\s*)([①-⑳]|[∙·•・･▪\-]|\d+\.)?/), indent=m[1]+(m[2]?(/[①-⑳\d]/.test(m[2])?"   ":"  "):"");
+  let rest=line.replace(/\s+$/,"");
+  while(!tightFit(para(),section,rest)){
+    let cut=0;
+    for(let i=rest.indexOf(" ",indent.length+1);i>0;i=rest.indexOf(" ",i+1)){ if(!tightFit(para(),section,rest.slice(0,i))) break; cut=i; }
+    if(!cut){out.push(...wrapLine(rest,max));return;}
+    out.push(rest.slice(0,cut).replace(/\s+$/,""));
+    rest=indent+rest.slice(cut).trimStart();
+  }
+  out.push(rest);
+}
 function layout(f,value){
   let lines=value.split("\n");
   if(f.grow) return lines.filter(l=>l.trim()); // 성경 본문: 빈 줄은 빼고, 긴 절은 한글이 알아서 넘김
   while(lines.length&&!lines[lines.length-1].trim()) lines.pop();
   const max=Math.max(20,...doc.fields.filter(x=>x.long&&!x.grow&&x.t===f.t).flatMap(x=>x.paras.map(p=>textW(p.text))));
   const old=new Set(f.paras.map(p=>p.text)), same=new Map((f.units||[]).map(u=>[u.text,u.lines]));
-  return lines.flatMap(l=>same.get(l)||(old.has(l)?[l]:wrapLine(l,max))); // 안 고친 글은 지난주 줄 모양 그대로
+  const out=[];
+  for(const l of lines){
+    const keep=same.get(l)||(old.has(l)?[l]:null);
+    if(keep){out.push(...keep);continue;} // 안 고친 글은 지난주 줄 모양 그대로
+    const para=()=>f.paras[Math.min(out.length,f.paras.length-1)];
+    const fit=!doc.zip&&l.trim()&&tightFit(para(),f.t.section,l,doc.tight);
+    if(fit){if(fit.shapes) doc.tightLines?.set(l,fit.shapes); out.push(l);}
+    else if(doc.zip||!lineInfo(para(),f.t.section)?.avail) out.push(...wrapLine(l,max));
+    else wrapFit(l,f.t.section,para,out,max);
+  }
+  return out;
 }
 // 글이 칸을 넘는지 어림. 원래 한 줄이던 곳만 판단
 const fitW=t=>[...t.replace(/\s+$/,"")].reduce((a,c)=>a+(/[“”‘’]/.test(c)?0.5:c===" "?0.4:charW(c)),0);
@@ -1654,6 +1735,7 @@ function fitFor(o){
   return {sp,size,from:o.size,ok:w*size/o.size<=o.avail};
 }
 function changes(){
+  doc.tightLines=new Map();
   const edits=new Map(); // 문단 → 새 글
   const put=(f,p,v)=>edits.set(p,{f,p,value:v,section:f.t.section});
   for(const field of doc.fields) for(const f of [field,...(field.twins||[])]){
@@ -1732,9 +1814,16 @@ function showReport(){
   const keep=el("details",null,el("summary",{className:"warn",textContent:`지난주 그대로인 항목 ${same.length}개 (확인해 주세요)`}),...same.map(f=>el("div",{textContent:`${groupName(f.t)} · ${f.name}: ${f.old}`})));
   if(!list.length){box.replaceChildren(el("p",{textContent:"바뀐 내용이 없습니다."}),keep);return;}
   const stop=problems.some(p=>p.stop);
+  let tightBox="";
+  if(!doc.zip&&(doc.tight||changed.some(f=>f.long&&layout(f,f.value).length>layout(f,f.old).length))){
+    const c=el("input",{type:"checkbox",checked:!!doc.tight,onchange:()=>{doc.tight=c.checked;showReport();}});
+    tightBox=el("div",{className:"flexbox"},el("label",null,c," ",el("b",{textContent:"넘치는 광고 줄은 자간을 좁혀 한 줄로"})),
+      el("div",{className:"small",textContent:"글자 크기·장평·글꼴은 그대로이고, 새로 바뀐 줄의 글자 사이만 좁힙니다. 저장한 뒤 한글에서 확인하세요."}),
+      ...(doc.tight?[...doc.tightLines.keys()].map(t=>el("div",{className:"small",textContent:"좁힌 줄: "+t.trim()})):[]));
+  }
   const ok=el("input",{type:"checkbox"}), btn=el("button",{textContent:"새 파일로 저장",disabled:true,onclick:()=>download(list)});
   ok.onchange=()=>btn.disabled=!ok.checked||stop;
-  box.replaceChildren(tb,keep,...problems.map(p=>el("p",{className:"warn",textContent:p.text})),
+  box.replaceChildren(tb,keep,...problems.map(p=>el("p",{className:"warn",textContent:p.text})),tightBox,
     el("label",{className:"t"},ok," 위 내용을 확인했습니다."),btn,el("span",{id:"smsg"}));
 }
 function hAppend(recs,p,value,lines,spacer){
@@ -1774,6 +1863,17 @@ async function buildDoc(doc,list){
   const edits=list.map(x=>({s:secs[x.section],value:x.value,p:{text:x.p.text,tabs:x.p.tabs||[],head:secs[x.section].of(x.p.head),textRec:x.p.textRec?secs[x.section].of(x.p.textRec):null}}));
   for(const e of edits) setParagraph(e.s.recs,e.p,e.value);
   list.forEach((x,i)=>{if(x.extra) hAppend(edits[i].s.recs,edits[i].p,x.value,x.extra,x.spacer);});
+  if(doc.tight&&doc.tightLines?.size) for(const s of secs) for(let i=0;i<s.recs.length;i++){
+    const t=s.recs[i]; if(t.tag!==TEXT) continue;
+    const shapes=doc.tightLines.get(new TextDecoder("utf-16le").decode(t.data).replace(/\r$/,"")); if(!shapes) continue;
+    let h=i; while(h>=0&&!(s.recs[h].tag===PARA&&s.recs[h].level===t.level-1)) h--;
+    let j=h+1; while(j<s.recs.length&&s.recs[j].level>s.recs[h].level&&!(s.recs[j].tag===SHAPE&&s.recs[j].level===t.level)) j++;
+    if(s.recs[j]?.tag!==SHAPE) continue;
+    const data=new Uint8Array(shapes.length*8), d=new DataView(data.buffer);
+    shapes.forEach(([pos,id],k)=>{d.setUint32(k*8,pos,true);d.setUint32(k*8+4,id,true);});
+    s.recs[j]={...s.recs[j],data};
+    const head=s.recs[h].data.slice(); new DataView(head.buffer).setUint16(12,shapes.length,true); s.recs[h]={...s.recs[h],data:head};
+  }
   const entries=doc.cfb.entries.map(e=>({...e}));
   const find=n=>entries.find(e=>e.name===n);
   for(const s of secs){
