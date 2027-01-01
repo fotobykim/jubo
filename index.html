@@ -984,6 +984,7 @@ function driveToken(){
 async function drive(sending){
   const say=t=>$("gmsg").textContent=t;
   if(!/^https?:$/.test(location.protocol)) { say("이 파일에서는 드라이브 단추가 안 됩니다. 인터넷 주소에서 열어 주세요: "); $("gmsg").append(el("a",{href:"https://fotobykim.github.io/jubo/",target:"_blank",rel:"noopener",textContent:"https://fotobykim.github.io/jubo/"})); return; }
+  if(sending&&!loadLog().length&&!localStorage.getItem("couples")) return say("이 기기에는 기억한 광고가 없어 저장하지 않았습니다. (드라이브의 자료가 빈 것으로 바뀌지 않게 막았습니다.)");
   if(sending&&!confirm("성도 이름이 들어 있을 수 있는 내 자료를 구글 드라이브에 보냅니다. 계속할까요?")) return;
   try{
     say("구글 로그인 창에서 허용해 주세요.");
@@ -992,7 +993,7 @@ async function drive(sending){
     const found=(await (await call("/drive/v3/files?"+new URLSearchParams({q:`name='${GNAME}' and trashed=false`,orderBy:"modifiedTime desc",fields:"files(id)"}))).json()).files[0];
     if(!sending){
       if(!found) return say("드라이브에 저장해 둔 자료가 없습니다.");
-      applyData(await (await call(`/drive/v3/files/${found.id}?alt=media`)).text()); return say("드라이브에서 불러왔습니다.");
+      applyData(await (await call(`/drive/v3/files/${found.id}?alt=media`)).text()); return say(loadLog().length?"드라이브에서 불러왔습니다.":"드라이브의 파일에 광고가 하나도 없습니다. 광고가 있는 기기에서 먼저 '드라이브에 저장'을 눌러 주세요.");
     }
     let id=found?.id;
     if(!id) id=(await (await call("/drive/v3/files",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:GNAME,mimeType:"application/json"})})).json()).id;
