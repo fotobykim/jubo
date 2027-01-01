@@ -94,7 +94,6 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <p><button type="button" id="logsave">내 자료 파일로 저장</button> <label>내 자료 파일 불러오기 <input type="file" id="logload" accept=".json"></label> <button type="button" id="logdel">광고 기록 지우기</button></p>
 <p><b>구글 드라이브</b> <button type="button" id="gsave">드라이브에 저장</button> <button type="button" id="gload">드라이브에서 불러오기</button></p>
 <p id="gmsg" class="warn"></p>
-<details id="gset"><summary class="small">드라이브 연결 설정 (처음 한 번)</summary><p class="small">구글에 등록하고 받은 <b>클라이언트 ID</b>를 붙여 넣으세요.</p><input type="text" id="gclient" spellcheck="false" autocomplete="off" style="width:100%"><p class="small">구글에 등록할 주소: <span id="gurl"></span></p></details>
 <details><summary class="small">저장된 광고 보기 · 지우기</summary><div id="loglist"></div></details>
 </section>
 
@@ -968,6 +967,7 @@ $("logload").onchange=async e=>{
 };
 // ───────── 구글 드라이브 (단추를 누를 때만 연결) ─────────
 const GNAME="주보 내 자료.json", GAPI="https://www.googleapis.com";
+const GCLIENT="520748110022-j1qbpjehsktnb0reqsno8pu8beg80m6e.apps.googleusercontent.com"; // 공개되어도 되는 값 (보안 비밀번호가 아님)
 // 구글 로그인 창이 이 주소로 돌아오면, 원래 창에 알리고 닫음
 if(location.hash.includes("access_token=")){
   const c=new BroadcastChannel("jubo-drive"); c.postMessage(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))); c.close();
@@ -978,13 +978,12 @@ function driveToken(){
     const state=String(crypto.getRandomValues(new Uint32Array(2))), ch=new BroadcastChannel("jubo-drive");
     const timer=setTimeout(()=>{ch.close();no(new Error("로그인이 끝나지 않았습니다. 다시 눌러 주세요."));},180000);
     ch.onmessage=e=>{if(e.data.state!==state) return; clearTimeout(timer); ch.close(); ok(e.data.access_token);};
-    window.open("https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id:$("gclient").value.trim(),redirect_uri:location.origin+location.pathname,response_type:"token",scope:GAPI+"/auth/drive.file",state}),"_blank","width=500,height=650");
+    window.open("https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id:GCLIENT,redirect_uri:location.origin+location.pathname,response_type:"token",scope:GAPI+"/auth/drive.file",state}),"_blank","width=500,height=650");
   });
 }
 async function drive(sending){
   const say=t=>$("gmsg").textContent=t;
-  if(!/^https?:$/.test(location.protocol)) return say("드라이브 단추는 프로그램을 인터넷 주소로 열었을 때만 됩니다. 아직 주소를 만들지 않았습니다. 지금은 위의 \"내 자료 파일\" 단추를 쓰세요.");
-  if(!$("gclient").value.trim()){$("gset").open=true; return say("먼저 아래 연결 설정에 클라이언트 ID를 넣어 주세요.");}
+  if(!/^https?:$/.test(location.protocol)) { say("이 파일에서는 드라이브 단추가 안 됩니다. 인터넷 주소에서 열어 주세요: "); $("gmsg").append(el("a",{href:"https://fotobykim.github.io/jubo/",target:"_blank",rel:"noopener",textContent:"https://fotobykim.github.io/jubo/"})); return; }
   if(sending&&!confirm("성도 이름이 들어 있을 수 있는 내 자료를 구글 드라이브에 보냅니다. 계속할까요?")) return;
   try{
     say("구글 로그인 창에서 허용해 주세요.");
@@ -1001,9 +1000,6 @@ async function drive(sending){
     say("드라이브에 저장했습니다.");
   }catch(err){say(err.message||"드라이브에서 가져온 파일을 읽지 못했습니다.");}
 }
-$("gclient").value=localStorage.getItem("gclient")||"";
-$("gclient").onchange=()=>localStorage.setItem("gclient",$("gclient").value.trim());
-$("gurl").textContent=/^https?:$/.test(location.protocol)?location.origin+location.pathname:"(아직 인터넷 주소가 없습니다)";
 $("gsave").onclick=()=>drive(true);
 $("gload").onclick=()=>drive(false);
 $("logdel").onclick=()=>{if(confirm("기억한 광고를 모두 지울까요? 되돌릴 수 없습니다.")){localStorage.removeItem("adlog");showLog("지웠습니다.");showDraft();}};
