@@ -82,6 +82,14 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 #manual::backdrop{background:#000a}
 #manual h3{color:var(--navy);margin:16px 0 4px}
 #manual .close{text-align:right;margin:4px 0}
+
+#advdlg{max-width:760px;width:calc(100% - 40px);max-height:88vh;border:0;border-radius:14px;padding:14px 22px;color:#0f1424}
+#advdlg::backdrop{background:#000a}
+.advrow{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid #d5d9e6;padding:6px 0}
+.advrow>div{min-width:0;flex:1;overflow-wrap:anywhere}
+.advrow small{display:block;color:#555;font-size:14px;line-height:1.4}
+.advrow select{font-size:16px;padding:4px;flex:none}
+.advfoot{position:sticky;bottom:-14px;background:#fff;padding:10px 0;margin:0;text-align:right}
 </style>
 </head>
 <body>
@@ -93,6 +101,13 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <button type="button" data-tab="find"><span>🔍</span>찾기</button>
 <button type="button" data-tab="keep"><span>💾</span>보관·옮기기</button>
 </nav>
+<dialog id="advdlg">
+<h2>⚙ 상세 설정</h2>
+<p>칸마다 쓰임을 확인해 주세요. <b>틀린 것만</b> 바꾸면 됩니다. 같은 형식의 주보에는 계속 적용됩니다.</p>
+<div id="advlist"></div>
+<p id="advblank" class="howto"></p>
+<p class="advfoot"><button type="button" id="advsave">확인하고 저장</button> <button type="button" id="advclose">취소</button></p>
+</dialog>
 <dialog id="manual">
 <p class="close"><button type="button" class="manualclose">닫기 ✕</button></p>
 <h2>📖 사용 설명서</h2>
@@ -106,6 +121,11 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <li>내용을 확인하고 고친 뒤 <b>저장</b>합니다. 파일은 <b>다운로드</b> 폴더에 생깁니다.</li>
 <li>한글에서 열어 꼭 확인합니다.</li>
 <li>하다가 멈출 때는 <b>중간 저장</b>을 누릅니다.</li></ol>
+<h3>칸을 잘못 알아볼 때 (상세 설정)</h3>
+<ul><li>주보를 올린 뒤 <b>⚙ 상세 설정</b>을 누르고, 틀린 칸만 <b>날짜·광고·헌금 명단·금액</b>으로 바꾼 뒤 <b>확인하고 저장</b>합니다.</li>
+<li>주보 형식마다 <b>한 번</b>이면 됩니다. 형식을 바꾸면 다시 확인합니다.</li>
+<li>헌금 칸을 찾지 못한 주보는 확인하기 전까지 <b>주보 틀을 저장하지 않습니다.</b></li>
+<li>글상자 속 글은 읽지 못합니다.</li></ul>
 <h3>3. 찾기</h3>
 <ul><li>예: <b>홍길동</b>, <b>3월 둘째주 광고</b>, <b>2026년 10월 헌금</b></li></ul>
 <h3>4. 다른 기기에서 쓰기</h3>
@@ -135,6 +155,7 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
   <div id="rmsg" class="small"></div></div>
 <div id="tpl"></div>
 <p id="info"></p>
+<p id="adv" class="hidden"><button type="button" id="advopen">⚙ 칸을 잘못 알아보나요? 상세 설정</button> <span id="advmsg" class="warn"></span></p>
 </section>
 <div id="work" class="hidden">
   <section class="card" id="draftcard">
@@ -623,6 +644,11 @@ const TITLE=/^(사도신경|찬양과경배|찬양|광고|대표기도(\(.*\))?|
 const isOffering=l=>/헌금|십일조/.test(l)&&!/기도|봉헌/.test(l);
 const cellText=c=>c.paras.map(p=>p.text).join(" ").trim();
 
+// ───────── 상세 설정: 사용자가 지정한 칸의 쓰임 (주보 형식마다 한 번) ─────────
+const roleKey=tables=>"cfg9:roles:"+tables.map(t=>t.rows+"x"+t.cols).join(",");
+const roleCfg=tables=>{try{return JSON.parse(localStorage.getItem(roleKey(tables))||"{}");}catch{return {};}};
+const plain=f=>f.label.replace(/\s/g,"");
+const isOffer=f=>f.role?f.role==="헌금":/십일조|헌금|번제|주정/.test(plain(f))&&!/수입|지출|잔액/.test(plain(f));
 function findFields(tables){
   const fields=[];
   const add=(t,label,paras,extra)=>{
@@ -726,6 +752,8 @@ function findFields(tables){
     const k=[f.t.rows,f.t.cols,f.id.slice(f.id.indexOf("-")),f.old].join("|"), o=seen.get(k);
     if(o&&o.t!==f.t){(o.twins=o.twins||[]).push(f);fields.splice(i--,1);} else seen.set(k,f);
   }
+  const roles=roleCfg(tables).roles||{};
+  for(const f of fields) if(roles[f.id]) f.role=roles[f.id];
   return fields;
 }
 
@@ -831,6 +859,7 @@ function parseDoc(file,buf){
     return {doc:parsed,tables,size};
 }
 async function open_(file,fromTpl){
+  $("adv").classList.add("hidden");
   $("info").textContent="읽는 중…"; $("dmsg").replaceChildren(); $("info").className=""; $("work").classList.add("hidden");
   try{
     const buf=await file.arrayBuffer();
@@ -847,7 +876,7 @@ async function open_(file,fromTpl){
     nameGroups();
     $("info").textContent=(otherDept(file.name)?`⚠️ ${otherDept(file.name)} 주보로 보입니다. 지금 고른 부서는 ${DEPT}라 자료로 기억하지 않습니다. 맨 위에서 부서를 바꿔 주세요. · `:"")+`${file.name} · ${size} · 항목 ${doc.fields.filter(f=>f.on).length}개를 찾았습니다.`;
     $("result").replaceChildren(); $("report").replaceChildren();
-    showFields(); $("work").classList.remove("hidden"); doc.raw=buf; showDraft(); if(pending) loadPending(); if(!fromTpl) keepTemplate(file.name,buf);
+    showFields(); $("work").classList.remove("hidden"); doc.raw=buf; showDraft(); if(pending) loadPending(); if(!fromTpl) keepTemplate(file.name,buf); advCheck();
   }catch(err){doc=null;$("info").textContent=err.message;$("info").className="warn";}
 }
 function row(f){
@@ -889,12 +918,12 @@ function showFields(){
 const NUM="①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
 const loadLog=d=>{try{return JSON.parse(localStorage.getItem(KEY("adlog",d))||"[]");}catch{return [];}};
 const saveLog=(l,d)=>localStorage.setItem(KEY("adlog",d),JSON.stringify(l));
-const secOf=f=>f.long&&!f.grow&&/^광고 \(/.test(f.label)?f.label.match(/예배|모임|알림/)?.[0]:undefined;
+const secOf=f=>f.role?(f.role==="광고"?f.label.match(/예배|모임|알림/)?.[0]||"알림":undefined):f.long&&!f.grow&&/^광고 \(/.test(f.label)?f.label.match(/예배|모임|알림/)?.[0]:undefined;
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
 const md=d=>`${+d.slice(5,7)}/${+d.slice(8,10)}`;
 const DATE=/(20\d\d)(\s*[.년]\s*)(\d{1,2})(\s*[.월]\s*)(\d{1,2})/;
-const dateField=fields=>fields.find(f=>f.label.startsWith("날짜")&&DATE.test(f.old));
+const dateField=fields=>fields.find(f=>f.role==="날짜"&&DATE.test(f.old))||fields.find(f=>!f.role&&f.label.startsWith("날짜")&&DATE.test(f.old));
 const dateIn=t=>{const m=String(t).match(DATE);return m?`${m[1]}-${m[3].padStart(2,"0")}-${m[5].padStart(2,"0")}`:null;};
 // 번호(①)로 광고를 하나씩 나눔. 번호 앞의 글은 따로 둠
 function splitItems(text){
@@ -911,7 +940,8 @@ function addToLog(log,date,fields,value){
   const out=log.filter(e=>e.date!==date);
   for(const f of fields){
     const sec=secOf(f); if(!sec) continue;
-    for(const text of splitItems(value(f)).items){ if(forbidden(text)){skipped++;continue;} out.push({date,sec,text}); }
+    const items=splitItems(value(f)).items;
+    for(const text of items.length||f.role!=="광고"?items:[value(f).trim()].filter(Boolean)){ if(forbidden(text)){skipped++;continue;} out.push({date,sec,text}); }
   }
   const newest=out.reduce((a,e)=>e.date>a?e.date:a,"");
   return {log:out.filter(e=>days(newest,e.date)<=761).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),skipped};
@@ -921,8 +951,7 @@ const loadOffers=d=>{try{return JSON.parse(localStorage.getItem(KEY("offers",d))
 function addOffers(date,fields,value){
   const add=[];
   for(const f of fields){
-    const label=f.label.replace(/\s/g,"");
-    if(!/십일조|헌금|번제|주정/.test(label)||/수입|지출|잔액/.test(label)) continue;
+    if(!isOffer(f)) continue;
     const names=value(f).replace(/[₩\\]?\d[\d,]{2,}\s*원?/g," ").replace(/\s+/g," ").trim();
     if(names&&!forbidden(names)) add.push({date,label:f.label,names});
   }
@@ -1160,7 +1189,7 @@ function blocksOf(parsed){
   const fields=findFields(parsed.tables), blocks=[], used=[];
   for(const f of fields){
     const sq=f.label.replace(/\s/g,"");
-    const kind=secOf(f)||sq.startsWith("광고")?"광고":OFFER.test(sq)?"헌금":null;
+    const kind=secOf(f)||!f.role&&sq.startsWith("광고")?"광고":f.role?(isOffer(f)||f.role==="금액"?"헌금":null):OFFER.test(sq)?"헌금":null;
     if(!kind) continue;
     used.push(f.old.replace(/\s/g,""));
     const parts=kind==="광고"?(s=>[...s.head,...s.items])(splitItems(f.old)):[`${f.label}: ${f.old}`];
@@ -1298,10 +1327,10 @@ let tpls={}, allTpls={}; // 이 부서의 틀(용지 크기별 최근 것 하나
 const TINY_PNG="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
 async function blankCopy(name,buf){
   const parsed=parseDoc({name},buf.slice(0)), edits=new Map(), key=p=>p.pi!==undefined?p.section+"@"+p.pi:p;
-  const offer=new Set(findFields(parsed.tables).filter(f=>{const l=f.label.replace(/\s/g,"");return /십일조|헌금|번제|주정/.test(l)&&!/수입|지출|잔액/.test(l);}).flatMap(f=>f.paras));
+  const found=findFields(parsed.tables), offer=new Set(found.filter(isOffer).flatMap(f=>f.paras)), money=new Set(found.filter(f=>f.role==="금액").flatMap(f=>f.paras));
   for(const t of parsed.tables) for(const c of t.cells) for(const p of c.paras){
     if(!p.text.trim()) continue;
-    const value=offer.has(p)?"○○○":forbidden(p.text)?" ":p.text.replace(AMOUNT,m=>m.includes("원")?"0원":"0");
+    const value=offer.has(p)?"○○○":money.has(p)?p.text.replace(/\d[\d,]*/g,"0"):forbidden(p.text)?" ":p.text.replace(AMOUNT,m=>m.includes("원")?"0원":"0");
     if(value!==p.text) edits.set(key(p),{p,value,section:t.section});
   }
   const out=await new Blob([await buildDoc(parsed.doc,[...edits.values()])]).arrayBuffer();
@@ -1326,14 +1355,16 @@ async function keepTemplate(file,buf){
     const name=file.normalize("NFC"), r=parseDoc({name},buf.slice(0)), fields=findFields(r.tables), date=dateIn(dateField(fields)?.old||"");
     if(!date||DEPT==="장년부"&&!fields.some(secOf)) return;
     await tplReady;
+    if(!fields.some(isOffer)&&!roleCfg(r.tables).checked){tplWarn=`헌금 칸을 확인하지 못해 ${name}의 주보 틀은 저장하지 않았습니다. "주보 만들기"에 이 주보를 올리고 "상세 설정"에서 확인해 주세요.`; showTpl(); return;}
     if(tpls[r.size]&&tpls[r.size].date>date) return;
     const data=await blankCopy(name,buf);
     if(tpls[r.size]&&tpls[r.size].date>date) return;
     tpls[r.size]={name,date,data}; await saveTpls(); showTpl();
   }catch(err){console.error(err);$("logmsg").textContent+=" 주보 틀은 저장하지 못했습니다.";}
 }
+let tplWarn="";
 function showTpl(){
-  $("tpl").replaceChildren(...Object.values(tpls).map(t=>{
+  $("tpl").replaceChildren(...(tplWarn?[el("p",{className:"warn",textContent:tplWarn})]:[]),...Object.values(tpls).map(t=>{
     const b=el("button",{type:"button",textContent:`저장된 틀 열기 (${t.date} 주보)`});
     b.onclick=()=>open_(new File([t.data],t.name),true);
     return el("p",null,b,el("span",{className:"small",textContent:" 모양은 그대로, 헌금 명단·금액은 비어 있습니다. 인터넷 없이도 열립니다."}));
@@ -1799,6 +1830,41 @@ function tab(name){
 }
 for(const b of $("tabs").children) b.onclick=()=>tab(b.dataset.tab);
 tab("make");
+// 상세 설정 창
+const ROLES=[["날짜","날짜"],["광고","광고"],["헌금","헌금 명단"],["금액","금액"],["그대로","그대로 두기"]];
+const autoRole=f=>{const g={...f,role:undefined}; return f.label.startsWith("날짜")&&DATE.test(f.old)?"날짜":secOf(g)||plain(f).startsWith("광고")?"광고":isOffer(g)?"헌금":/수입|지출|잔액/.test(plain(f))?"금액":"그대로";};
+function advCheck(){
+  const need=[];
+  if(!dateField(doc.fields)) need.push("날짜");
+  if(DEPT==="장년부"&&!doc.fields.some(secOf)) need.push("광고");
+  if(!doc.fields.some(isOffer)&&!roleCfg(doc.tables).checked) need.push("헌금 명단");
+  $("adv").classList.remove("hidden");
+  $("advmsg").textContent=need.length?`${need.join(", ")} 칸을 찾지 못했습니다. 상세 설정에서 확인해 주세요.`:"";
+}
+function advBlank(){
+  const names=want=>[...$("advlist").querySelectorAll("select")].filter(s=>(s.value||s.dataset.auto)===want).map(s=>s.dataset.label);
+  const o=names("헌금"), m=names("금액");
+  $("advblank").textContent=`저장되는 주보 틀에서 비워지는 칸 — 헌금 명단(○○○): ${o.join(", ")||"없음"} / 금액(0): ${m.join(", ")||"없음"}. 헌금 이름이 적힌 칸이 빠졌으면 "헌금 명단"으로 바꿔 주세요.`;
+}
+$("advopen").onclick=()=>{
+  const saved=roleCfg(doc.tables).roles||{};
+  $("advlist").replaceChildren(...doc.fields.map(f=>{
+    const auto=autoRole(f), sel=el("select",{},el("option",{value:"",textContent:`자동 (${ROLES.find(r=>r[0]===auto)[1]})`}),...ROLES.map(([v,t])=>el("option",{value:v,textContent:t})));
+    sel.value=saved[f.id]||""; sel.dataset.id=f.id; sel.dataset.auto=auto; sel.dataset.label=f.label; sel.onchange=advBlank;
+    return el("div",{className:"advrow"},el("div",null,el("b",{textContent:f.label}),el("small",{textContent:f.old.replace(/\s+/g," ").slice(0,60)||"(빈 칸)"})),sel);
+  }));
+  advBlank(); $("advdlg").showModal();
+};
+$("advclose").onclick=()=>$("advdlg").close();
+$("advsave").onclick=async()=>{
+  if(doc.fields.some(f=>f.value!==f.old)&&!confirm("저장하면 주보를 다시 읽어, 지금 고친 글은 처음 상태로 돌아갑니다. 계속할까요?")) return;
+  const roles=Object.fromEntries([...$("advlist").querySelectorAll("select")].filter(s=>s.value).map(s=>[s.dataset.id,s.value]));
+  localStorage.setItem(roleKey(doc.tables),JSON.stringify({checked:true,roles}));
+  $("advdlg").close(); tplWarn="";
+  // 이전에 저장한 틀은 새 지정을 모르므로 지우고 다시 만듦
+  delete tpls[parseDoc({name:doc.name},doc.raw.slice(0)).size]; await saveTpls(); showTpl();
+  open_(new File([doc.raw],doc.name));
+};
 $("manualopen").onclick=()=>$("manual").showModal();
 for(const b of document.querySelectorAll(".manualclose")) b.onclick=()=>$("manual").close();
 $("depts").replaceChildren(...DEPTS.flatMap(d=>{
