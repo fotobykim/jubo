@@ -93,6 +93,7 @@ footer{text-align:center;color:var(--cream);font-size:13px;margin-top:26px;text-
 <p><b>다른 기기로 옮기기</b> <span class="small">광고 기록, 부부 목록, 설정을 파일 하나에 담습니다. 구글 드라이브에 넣어 두고 다른 컴퓨터에서 불러오세요.</span></p>
 <p><button type="button" id="logsave">내 자료 파일로 저장</button> <label>내 자료 파일 불러오기 <input type="file" id="logload" accept=".json"></label> <button type="button" id="logdel">광고 기록 지우기</button></p>
 <p><b>구글 드라이브</b> <button type="button" id="gsave">드라이브에 저장</button> <button type="button" id="gload">드라이브에서 불러오기</button></p>
+<p class="small">불러오기는 내 드라이브의 가장 최근 "주보 내 자료" 파일을 가져옵니다. 직접 올린 파일도 됩니다.</p>
 <p id="gmsg" class="warn"></p>
 <details><summary class="small">저장된 광고 보기 · 지우기</summary><div id="loglist"></div></details>
 </section>
@@ -973,12 +974,12 @@ if(location.hash.includes("access_token=")){
   const c=new BroadcastChannel("jubo-drive"); c.postMessage(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))); c.close();
   history.replaceState(null,"",location.pathname); window.close();
 }
-function driveToken(){
+function driveToken(scope){
   return new Promise((ok,no)=>{
     const state=String(crypto.getRandomValues(new Uint32Array(2))), ch=new BroadcastChannel("jubo-drive");
     const timer=setTimeout(()=>{ch.close();no(new Error("로그인이 끝나지 않았습니다. 다시 눌러 주세요."));},180000);
     ch.onmessage=e=>{if(e.data.state!==state) return; clearTimeout(timer); ch.close(); ok(e.data.access_token);};
-    window.open("https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id:GCLIENT,redirect_uri:location.origin+location.pathname,response_type:"token",scope:GAPI+"/auth/drive.file",state}),"_blank","width=500,height=650");
+    window.open("https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id:GCLIENT,redirect_uri:location.origin+location.pathname,response_type:"token",scope:GAPI+"/auth/"+scope,state}),"_blank","width=500,height=650");
   });
 }
 async function drive(sending){
@@ -988,13 +989,22 @@ async function drive(sending){
   if(sending&&!confirm("성도 이름이 들어 있을 수 있는 내 자료를 구글 드라이브에 보냅니다. 계속할까요?")) return;
   try{
     say("구글 로그인 창에서 허용해 주세요.");
-    const token=await driveToken();
+    const token=await driveToken(sending?"drive.file":"drive.readonly");
     const call=async(url,opt={})=>{const r=await fetch(GAPI+url,{...opt,headers:{Authorization:"Bearer "+token,...opt.headers}}); if(!r.ok) throw new Error(`구글 드라이브 오류 (${r.status})`); return r;};
-    const found=(await (await call("/drive/v3/files?"+new URLSearchParams({q:`name='${GNAME}' and trashed=false`,orderBy:"modifiedTime desc",fields:"files(id)"}))).json()).files[0];
+    const list=async q=>(await (await call("/drive/v3/files?"+new URLSearchParams({q,orderBy:"modifiedTime desc",pageSize:"20",fields:"files(id,name,modifiedTime)"}))).json()).files;
     if(!sending){
-      if(!found) return say("드라이브에 저장해 둔 자료가 없습니다.");
-      applyData(await (await call(`/drive/v3/files/${found.id}?alt=media`)).text()); return say(loadLog().length?"드라이브에서 불러왔습니다.":"드라이브의 파일에 광고가 하나도 없습니다. 광고가 있는 기기에서 먼저 '드라이브에 저장'을 눌러 주세요.");
+      // 직접 올린 파일도 찾음. 내가 소유한 파일만
+      const files=(await list("name contains '주보 내 자료' and trashed=false and 'me' in owners")).filter(f=>/^주보 내 자료.*\.json$/.test(f.name.normalize("NFC")));
+      if(!files.length) return say("드라이브에 '주보 내 자료' 파일이 없습니다. 같은 구글 계정인지 확인해 주세요.");
+      for(const f of files.slice(0,5)){
+        const text=await (await call(`/drive/v3/files/${f.id}?alt=media`)).text();
+        let d; try{d=JSON.parse(text);}catch{continue;}
+        if(d.kind!=="주보 광고 기록"||!d.entries?.length&&!d.couples) continue;
+        applyData(text); return say(`드라이브에서 불러왔습니다: ${f.name} (${new Date(f.modifiedTime).toLocaleString("ko-KR")})`);
+      }
+      return say("드라이브의 '주보 내 자료' 파일에 광고가 하나도 없습니다.");
     }
+    const found=(await list(`name='${GNAME}' and trashed=false`))[0];
     let id=found?.id;
     if(!id) id=(await (await call("/drive/v3/files",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:GNAME,mimeType:"application/json"})})).json()).id;
     await call(`/upload/drive/v3/files/${id}?uploadType=media`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:dataJson()});
